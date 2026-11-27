@@ -23,8 +23,16 @@ export function handleFirestoreError(error: any, operation: OperationType, path:
   return info;
 }
 
+// Coordination lock so AuthProvider does not race with LoginPage during new account registration
+let activeRegistrationLock = false;
 
+export function setRegistrationLock(locked: boolean) {
+  activeRegistrationLock = locked;
+}
 
+export function isRegistrationLocked(): boolean {
+  return activeRegistrationLock;
+}
 
 export const getSecondaryAuth = () => {
   const apps = getApps();

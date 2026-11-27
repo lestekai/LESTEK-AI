@@ -42,7 +42,7 @@ app.post('/api/gemini/generate-workout-async', async (req, res) => {
 
 app.post('/api/gemini/generate', async (req, res) => {
   try {
-    const { prompt, model, systemInstruction, responseMimeType } = req.body;
+    const { prompt, model, systemInstruction, responseMimeType, imageBase64, imageMimeType } = req.body;
     
     const customHeaderKey = req.headers['x-gemini-key'] || req.headers['X-Gemini-Key'] || '';
     const apiKey = (typeof customHeaderKey === 'string' && customHeaderKey.trim() !== '')
@@ -60,19 +60,27 @@ app.post('/api/gemini/generate', async (req, res) => {
       }
     });
 
-    let config: any = { temperature: 0.2 };
+    let config: any = {};
     if (systemInstruction) config.systemInstruction = systemInstruction;
     if (responseMimeType) config.responseMimeType = responseMimeType;
     
-    const requestModel = model || "gemini-2.5-flash";
+    const requestModel = model || "gemini-4-hydrogen";
     
     const candidateModels = Array.from(new Set([
       requestModel,
-      "gemini-2.5-flash",
-      "gemini-1.5-flash",
-      "gemini-2.0-flash",
-      "gemini-3.1-flash-lite"
+      "gemini-4-hydrogen",
+      "gemini-3.1-flash-lite",
+      "gemini-2.5-flash"
     ]));
+
+    const contentsPayload = imageBase64 && imageMimeType
+      ? {
+          parts: [
+            { inlineData: { mimeType: imageMimeType, data: imageBase64 } },
+            { text: prompt }
+          ]
+        }
+      : prompt;
 
     let responseText = "";
     let lastError: any = null;
@@ -81,7 +89,7 @@ app.post('/api/gemini/generate', async (req, res) => {
       try {
         const response = await ai.models.generateContent({
           model: curModel,
-          contents: prompt,
+          contents: contentsPayload,
           config
         });
         if (response?.text) {
@@ -105,12 +113,22 @@ app.post('/api/gemini/generate', async (req, res) => {
   }
 });
 
-// Serve static files from the Vite build output
-app.use(express.static(path.join(__dirname)));
+import fs from 'fs';
 
-// SPA fallback: any other route should return index.html
-app.get('*', (req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
+const staticDir = fs.existsSync(path.join(__dirname, 'index.html'))
+  ? __dirname
+  : path.join(__dirname, 'dist');
+
+app.get('/health', (_req, res) => {
+  res.json({ ok: true });
+});
+
+// Serve static files from the Vite build output
+app.use(express.static(staticDir));
+
+// SPA fallback: any other route should return index.html (Express 5 requires regex instead of '*')
+app.get(/.*/, (_req, res) => {
+  res.sendFile(path.join(staticDir, 'index.html'));
 });
 
 app.listen(port, () => {

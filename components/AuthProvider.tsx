@@ -1,31 +1,48 @@
 'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
+import { useEffect, useRef, useCallback, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { db, auth } from '@/lib/firebase';
-import { doc, getDoc, setDoc, onSnapshot } from 'firebase/firestore';
-import { onAuthStateChanged } from 'firebase/auth';
+import { db, auth, isRegistrationLocked } from '@/lib/firebase';
+import { doc, getDoc, setDoc, onSnapshot, updateDoc, deleteField } from 'firebase/firestore';
+import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { useAppStore } from '@/lib/store';
-import { useWorkoutStore } from '@/lib/workoutStore';
+import { useWorkoutStore, type WorkoutPlan } from '@/lib/workoutStore';
+import { type CosmeticType } from '@/lib/evolux';
+import { useSystemStore } from '@/lib/systemStore';
+import { isAdminProfile, parseLocalExpirationEndMs } from '@/lib/admin';
+import { ShieldAlert, Wrench, LogOut, Ban, Clock, AlertTriangle } from 'lucide-react';
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const { setProfile, setTasks, setGoals, setTransactions, profile, tasks, goals, transactions } = useAppStore();
-  const { 
+  const {
+    setProfile, setTasks, setLocalNotifications, setGoals, setTransactions,
+    setFinanceCards, setFinanceBudgets, setFinanceBoxes, setFinanceRecurring, setPaidRecurringMonths,
+    profile, tasks, localNotifications, goals, transactions,
+    financeCards, financeBudgets, financeBoxes, financeRecurring, paidRecurringMonths
+  } = useAppStore();
+  const {
     setPlan, setQuestionnaireData, setWorkoutHistory, setFreeWorkout, setUserTemplates, updateSettings, setSelectedProgressionWeek,
     currentPlan, workoutHistory, questionnaire, userTemplates, activeFreeWorkout, settings, selectedProgressionWeek
-   } = useWorkoutStore();
-  
+  } = useWorkoutStore();
+  const { maintenance, version, loaded: systemLoaded, setSystemSettings, resetSystemSettings } = useSystemStore();
+  const [signingOut, setSigningOut] = useState(false);
+
   // Track last loaded state to prevent redundant sync loops
   const syncLock = useRef(false);
 
   const fetchProfile = useCallback(async function doFetch(userId: string, retryCount = 0) {
+    // Wait briefly if LoginPage is currently completing registration write
+    if (isRegistrationLocked() && retryCount < 10) {
+      setTimeout(() => doFetch(userId, retryCount + 1), 200);
+      return;
+    }
+
     syncLock.current = true;
     try {
       const docRef = doc(db, 'profiles', userId);
       let docSnap = await getDoc(docRef);
-      
+
       if (!docSnap.exists()) {
         const currentUser = auth.currentUser;
         if (currentUser && currentUser.uid === userId) {
@@ -36,8 +53,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             username: defaultUsername,
             name: defaultName,
             email: currentUser.email || `${defaultUsername}@evolux.app`,
+            phone: '',
             role: 'user',
             status: 'active',
+            isOnboarded: false,
             avatar_level: 1,
             xp: 0,
             streak: 0,
@@ -58,14 +77,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       const pData = { id: docSnap.id, ...docSnap.data() } as any;
 
+      // Strip legacy plaintext visible_password field if it exists on older profiles
+      if (Object.prototype.hasOwnProperty.call(pData, 'visible_password')) {
+        try {
+          await updateDoc(docRef, { visible_password: deleteField() });
+        } catch {
+          // Non-blocking cleanup
+        }
+      }
+
       let currentPlanStr = pData.equipped_cosmetics?.plan || 'base';
       const expiresAt = pData.equipped_cosmetics?.plan_expires_at;
 
-      // Handle plan expiration automatically
+      // Handle plan expiration accurately using local end-of-day
       if (expiresAt && currentPlanStr !== 'base') {
-        const today = new Date();
-        const expDate = new Date(expiresAt);
-        if (today > expDate) {
+        const expEndMs = parseLocalExpirationEndMs(expiresAt);
+        if (expEndMs !== null && Date.now() > expEndMs) {
           currentPlanStr = 'base';
           await setDoc(docRef, {
             equipped_cosmetics: {
@@ -74,7 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               plan_expires_at: ''
             }
           }, { merge: true });
-          
+
           pData.equipped_cosmetics = {
             ...(pData.equipped_cosmetics || {}),
             plan: 'base',
@@ -83,9 +110,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      const backup = pData.equipped_cosmetics?._backup;
+      const hydratedOnboardingProfile =
+        pData.onboarding_profile || backup?.onboardingProfile || undefined;
+      const hydratedNotificationPrefs =
+        pData.notification_preferences || backup?.notificationPreferences || undefined;
+      const hydratedAiTone =
+        pData.ai_personality ||
+        backup?.ai_personality ||
+        hydratedOnboardingProfile?.aiTone ||
+        undefined;
+
       setProfile({
         id: pData.id,
         email: pData.email || '',
+        username: pData.username || '',
+        phone: pData.phone || '',
         name: pData.name || pData.username || 'Usuário',
         avatarLevel: pData.avatar_level || 1,
         streak: pData.streak || 0,
@@ -97,20 +137,37 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         unlockedAchievements: pData.unlocked_achievements || [],
         unlockedCosmetics: pData.unlocked_cosmetics || ['aura_base', 'tex_carbon', 'part_none', 'eye_blue'],
         equippedCosmetics: pData.equipped_cosmetics || {},
-        isOnboarded: true,
+        isOnboarded: pData.isOnboarded !== undefined ? Boolean(pData.isOnboarded) : true,
         role: pData.role || 'user',
         status: pData.status || 'active',
+        ai_personality: hydratedAiTone,
+        onboardingProfile: hydratedOnboardingProfile,
+        notificationPreferences: hydratedNotificationPrefs,
       });
 
       // Hydrate state from JSON blob in equipped_cosmetics temporarily until full table migration
-      const backup = pData.equipped_cosmetics?._backup;
       if (backup) {
         if (backup.tasks) setTasks(backup.tasks);
+        if (backup.localNotifications) setLocalNotifications(backup.localNotifications);
         if (backup.goals) setGoals(backup.goals);
         if (backup.transactions) setTransactions(backup.transactions);
+        if (backup.financeCards) setFinanceCards(backup.financeCards);
+        if (backup.financeBudgets) setFinanceBudgets(backup.financeBudgets);
+        if (backup.financeBoxes) setFinanceBoxes(backup.financeBoxes);
+        if (backup.financeRecurring) setFinanceRecurring(backup.financeRecurring);
+        if (backup.paidRecurringMonths) setPaidRecurringMonths(backup.paidRecurringMonths);
         if (backup.workoutPlan !== undefined) setPlan(backup.workoutPlan);
         if (backup.workoutHistory) setWorkoutHistory(Array.isArray(backup.workoutHistory) ? backup.workoutHistory : []);
-        if (backup.questionnaire) setQuestionnaireData(backup.questionnaire);
+        if (
+          backup.questionnaire &&
+          typeof backup.questionnaire === 'object' &&
+          ('experienceLevel' in backup.questionnaire ||
+            'daysPerWeek' in backup.questionnaire ||
+            'location' in backup.questionnaire ||
+            'minutesPerSession' in backup.questionnaire)
+        ) {
+          setQuestionnaireData(backup.questionnaire);
+        }
         if (backup.userTemplates) setUserTemplates(backup.userTemplates);
         if (backup.activeFreeWorkout !== undefined) setFreeWorkout(backup.activeFreeWorkout);
         if (backup.settings) updateSettings(backup.settings);
@@ -123,30 +180,65 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     syncLock.current = false;
-  }, [setGoals, setPlan, setProfile, setQuestionnaireData, setTasks, setWorkoutHistory, setUserTemplates, setFreeWorkout, updateSettings, setSelectedProgressionWeek, setTransactions]);
+  }, [setGoals, setLocalNotifications, setPlan, setProfile, setQuestionnaireData, setTasks, setWorkoutHistory, setUserTemplates, setFreeWorkout, updateSettings, setSelectedProgressionWeek, setTransactions, setFinanceCards, setFinanceBudgets, setFinanceBoxes, setFinanceRecurring, setPaidRecurringMonths]);
 
   useEffect(() => {
+    let unsubscribeSystem: (() => void) | null = null;
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (unsubscribeSystem) {
+        unsubscribeSystem();
+        unsubscribeSystem = null;
+      }
+
       if (user) {
         fetchProfile(user.uid);
+
+        unsubscribeSystem = onSnapshot(
+          doc(db, 'system', 'global_settings'),
+          (snap) => {
+            if (snap.exists()) {
+              const data = snap.data();
+              setSystemSettings({
+                maintenance: Boolean(data.maintenance),
+                version: data.version || '1.5.0-beta',
+                features: {
+                  ai_coach: data.features?.ai_coach ?? true,
+                  social_feed: data.features?.social_feed ?? false,
+                  store: data.features?.store ?? true,
+                },
+              });
+            } else {
+              setSystemSettings({ maintenance: false });
+            }
+          },
+          (err) => {
+            console.warn('Global system settings listener fallback:', err?.message || err);
+            setSystemSettings({ maintenance: false });
+          }
+        );
       } else {
         const { logout } = useAppStore.getState();
         const { resetWorkoutSystem } = useWorkoutStore.getState();
         logout();
         resetWorkoutSystem();
+        resetSystemSettings();
         localStorage.removeItem('workout_q_step');
         localStorage.removeItem('workout_q_data');
         localStorage.removeItem('onboarding_step');
         localStorage.removeItem('onboarding_answers');
         localStorage.removeItem('evolux_finance');
-        if (location.pathname !== '/' && location.pathname !== '/login' && location.pathname !== '/plans') { 
+        if (location.pathname !== '/' && location.pathname !== '/login' && location.pathname !== '/plans') {
           navigate('/login');
         }
       }
     });
 
-    return () => unsubscribe();
-  }, [navigate, location.pathname, fetchProfile]);
+    return () => {
+      unsubscribe();
+      if (unsubscribeSystem) unsubscribeSystem();
+    };
+  }, [navigate, location.pathname, fetchProfile, setSystemSettings, resetSystemSettings]);
 
   // Global background listener for pending workout generation requests (both AI questionnaire and text import)
   useEffect(() => {
@@ -176,7 +268,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             try {
               const workoutDoc = await getDoc(doc(db, 'workouts', data.workoutId));
               if (workoutDoc.exists()) {
-                const newPlan = workoutDoc.data();
+                const newPlan = workoutDoc.data() as WorkoutPlan;
                 setPlan(newPlan);
                 localStorage.removeItem('workout_q_step');
                 localStorage.removeItem('workout_q_data');
@@ -201,55 +293,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [setPlan]);
 
-  // SYNC UP: Whenever local state changes, push to database
+  // SYNC UP: Whenever local state changes, push to database (skip blocked accounts)
   useEffect(() => {
     const currentUid = auth.currentUser?.uid;
     if (syncLock.current || !profile?.id || !currentUid || profile.id !== currentUid) return;
-    
+    if (profile.status && profile.status !== 'active' && !isAdminProfile(profile)) return;
+
     const syncBackup = async () => {
       try {
-        const docRef = doc(db, 'profiles', profile.id);
+        const docRef = doc(db, 'profiles', profile.id!);
         const docSnap = await getDoc(docRef);
-        
+
         let currentCosmetics = {};
         if (docSnap.exists()) {
-           currentCosmetics = docSnap.data()?.equipped_cosmetics || {};
+          currentCosmetics = docSnap.data()?.equipped_cosmetics || {};
         }
-        
+
         const backupData = JSON.parse(JSON.stringify({
-          tasks: tasks || [], 
+          tasks: tasks || [],
+          localNotifications: localNotifications || [],
           goals: goals || [],
           transactions: transactions || [],
+          financeCards: financeCards || [],
+          financeBudgets: financeBudgets || [],
+          financeBoxes: financeBoxes || [],
+          financeRecurring: financeRecurring || [],
+          paidRecurringMonths: paidRecurringMonths || {},
           workoutPlan: currentPlan || null,
           workoutHistory: workoutHistory || [],
           questionnaire: questionnaire || null,
           userTemplates: userTemplates || [],
           activeFreeWorkout: activeFreeWorkout || null,
           settings: settings || {},
-          selectedProgressionWeek: selectedProgressionWeek || 1
+          selectedProgressionWeek: selectedProgressionWeek || 1,
+          ai_personality: profile.ai_personality || null,
+          onboardingProfile: profile.onboardingProfile || null,
+          notificationPreferences: profile.notificationPreferences || null,
         }));
+
+        const slotKeys: CosmeticType[] = ['aura', 'coroa', 'olhos', 'armadura', 'arma', 'satelite', 'particula'];
+        const localEquippedSlots: Record<string, string> = {};
+        if (profile.equippedCosmetics) {
+          for (const key of slotKeys) {
+            if (Object.prototype.hasOwnProperty.call(profile.equippedCosmetics, key)) {
+              localEquippedSlots[key] = profile.equippedCosmetics[key] || '';
+            }
+          }
+        }
 
         const payload: any = {
           id: profile.id,
           name: profile.name || 'Usuário',
           email: profile.email || auth.currentUser?.email || '',
-          role: profile.role || 'user',
-          status: profile.status || 'active',
+          isOnboarded: profile.isOnboarded ?? true,
           xp: profile.xp || 0,
           streak: profile.streak || 0,
           total_tasks_completed: profile.totalTasksCompleted || 0,
           avatar_level: profile.avatarLevel || 1,
+          ai_personality: profile.ai_personality || undefined,
+          onboarding_profile: profile.onboardingProfile || undefined,
+          notification_preferences: profile.notificationPreferences || undefined,
           equipped_cosmetics: {
             ...currentCosmetics,
+            ...localEquippedSlots,
             _backup: backupData
-          }
+          },
+          updated_at: new Date().toISOString()
         };
 
         // Strip undefined values completely
-        const stripUndefined = (obj: any) => {
+        const stripUndefined = (obj: any): any => {
           if (obj === null || typeof obj !== 'object') return obj;
           if (Array.isArray(obj)) return obj.map(stripUndefined);
-          const newObj: any = {};
+          const newObj: Record<string, any> = {};
           for (const key in obj) {
             if (obj[key] !== undefined) {
               newObj[key] = stripUndefined(obj[key]);
@@ -264,9 +380,131 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    const debounce = setTimeout(syncBackup, 500); // 500ms debounce for near-instant cloud persistence
+    const debounce = setTimeout(syncBackup, 500);
     return () => clearTimeout(debounce);
-  }, [tasks, goals, transactions, currentPlan, workoutHistory, questionnaire, userTemplates, activeFreeWorkout, settings, selectedProgressionWeek, profile?.id, profile?.name, profile?.email, profile?.role, profile?.status, profile?.xp, profile?.streak, profile?.totalTasksCompleted, profile?.avatarLevel]);
+  }, [tasks, localNotifications, goals, transactions, financeCards, financeBudgets, financeBoxes, financeRecurring, paidRecurringMonths, currentPlan, workoutHistory, questionnaire, userTemplates, activeFreeWorkout, settings, selectedProgressionWeek, profile?.id, profile?.name, profile?.email, profile?.role, profile?.status, profile?.xp, profile?.streak, profile?.totalTasksCompleted, profile?.avatarLevel, profile?.equippedCosmetics, profile?.isOnboarded, profile?.ai_personality, profile?.onboardingProfile, profile?.notificationPreferences]);
 
-  return <>{children}</>;
+  const handleForceLogout = async () => {
+    setSigningOut(true);
+    try {
+      await signOut(auth);
+      useAppStore.getState().logout();
+      useWorkoutStore.getState().resetWorkoutSystem();
+      resetSystemSettings();
+      navigate('/login');
+    } finally {
+      setSigningOut(false);
+    }
+  };
+
+  const isPublicRoute = location.pathname === '/' || location.pathname === '/login';
+  const adminUser = isAdminProfile(profile);
+
+  // 1. Account Status Gate (Banned / Suspended / Pending)
+  if (!isPublicRoute && profile && !adminUser && profile.status && profile.status !== 'active') {
+    const statusMeta =
+      profile.status === 'banned'
+        ? {
+            icon: Ban,
+            accent: 'text-red-400 bg-red-500/10 border-red-500/20',
+            title: 'Conta Banida',
+            desc: 'O acesso desta conta ao Evolux foi revogado pela administração por violação das diretrizes ou encerramento.',
+          }
+        : profile.status === 'suspended'
+        ? {
+            icon: AlertTriangle,
+            accent: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+            title: 'Conta Temporariamente Suspensa',
+            desc: 'Sua conta está suspensa no momento. Entre em contato com o suporte para verificar o motivo e prazos.',
+          }
+        : {
+            icon: Clock,
+            accent: 'text-neon-blue bg-neon-blue/10 border-neon-blue/20',
+            title: 'Conta Aguardando Aprovação',
+            desc: 'Seu cadastro está pendente de liberação pela administração. Tente novamente em breve.',
+          };
+
+    const StatusIcon = statusMeta.icon;
+
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-surface border border-surface-light rounded-2xl p-6 text-center space-y-5">
+          <div className={`w-14 h-14 mx-auto rounded-2xl border flex items-center justify-center ${statusMeta.accent}`}>
+            <StatusIcon size={26} />
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-xl font-bold font-display text-text-primary">{statusMeta.title}</h1>
+            <p className="text-xs text-text-secondary leading-relaxed">{statusMeta.desc}</p>
+            {profile.email && (
+              <p className="text-[11px] font-mono text-text-secondary/80 pt-1">{profile.email}</p>
+            )}
+          </div>
+          <button
+            onClick={handleForceLogout}
+            disabled={signingOut}
+            className="w-full py-3 px-4 rounded-xl bg-surface-light hover:bg-text-primary/10 border border-text-primary/10 text-text-primary text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
+          >
+            <LogOut size={15} /> {signingOut ? 'Saindo...' : 'Sair desta Conta'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Global Maintenance Mode Gate (blocks non-admins on authenticated routes)
+  if (!isPublicRoute && systemLoaded && maintenance && profile && !adminUser) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-surface border border-surface-light rounded-2xl p-6 text-center space-y-5">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
+            <Wrench size={26} />
+          </div>
+          <div className="space-y-2">
+            <span className="inline-block text-[10px] font-mono uppercase tracking-widest text-amber-400">
+              Manutenção Programada · v{version}
+            </span>
+            <h1 className="text-xl font-bold font-display text-text-primary">Sistema em Manutenção</h1>
+            <p className="text-xs text-text-secondary leading-relaxed">
+              O Evolux está passando por ajustes e atualizações programadas. O acesso será restabelecido assim que os administradores concluírem a operação.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => window.location.reload()}
+              className="flex-1 py-3 px-4 rounded-xl bg-neon-blue text-black font-bold text-xs uppercase tracking-widest hover:bg-neon-blue/90 transition-colors"
+            >
+              Verificar Novamente
+            </button>
+            <button
+              onClick={handleForceLogout}
+              disabled={signingOut}
+              className="py-3 px-4 rounded-xl bg-background border border-text-primary/10 text-text-secondary hover:text-text-primary text-xs font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-colors"
+            >
+              <LogOut size={15} /> Sair
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {!isPublicRoute && maintenance && adminUser && (
+        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-center text-[11px] font-medium text-amber-300 flex items-center justify-center gap-2 z-[200] relative">
+          <ShieldAlert size={14} className="shrink-0 text-amber-400" />
+          <span>Modo Manutenção ativo para usuários comuns.</span>
+          {location.pathname !== '/admin' && (
+            <button
+              onClick={() => navigate('/admin')}
+              className="underline font-bold hover:text-amber-200 ml-1"
+            >
+              Gerenciar no Admin
+            </button>
+          )}
+        </div>
+      )}
+      {children}
+    </>
+  );
 }

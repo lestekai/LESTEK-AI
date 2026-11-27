@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { VitePWA } from 'vite-plugin-pwa'
 import tailwindcss from '@tailwindcss/postcss'
 import path from 'path'
 import url from 'url'
@@ -53,6 +54,108 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       react(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        manifestFilename: 'manifest.json',
+        includeAssets: [
+          'logo.png',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
+        manifest: {
+          id: '/',
+          name: 'Evolux',
+          short_name: 'Evolux',
+          description: 'Sistema pessoal de treinos, missões diárias, finanças e Coach IA',
+          theme_color: '#02040a',
+          background_color: '#02040a',
+          display: 'standalone',
+          orientation: 'portrait-primary',
+          start_url: '/',
+          scope: '/',
+          icons: [
+            {
+              src: '/pwa-192x192.png',
+              sizes: '192x192',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'any',
+            },
+            {
+              src: '/pwa-maskable-512x512.png',
+              sizes: '512x512',
+              type: 'image/png',
+              purpose: 'maskable',
+            },
+          ],
+          shortcuts: [
+            {
+              name: 'Lançamento Rápido (Finanças)',
+              short_name: 'Finanças',
+              url: '/finance',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Treino de Hoje',
+              short_name: 'Treinos',
+              url: '/workouts',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: 'Nova Tarefa & Foco',
+              short_name: 'Tarefas',
+              url: '/tasks?new=1',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
+          navigateFallbackDenylist: [/^\/api\//, /^\/health$/],
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+          ],
+        },
+        devOptions: {
+          enabled: true,
+          type: 'module',
+        },
+      }),
       {
         name: 'evolux-api-middleware',
         configureServer(server) {
@@ -135,9 +238,9 @@ export default defineConfig(({ mode }) => {
                       throw new Error('Empty request body received.');
                     }
 
-                    const { prompt, model, systemInstruction, responseMimeType } = JSON.parse(body);
+                    const { prompt, model, systemInstruction, responseMimeType, imageBase64, imageMimeType } = JSON.parse(body);
                     
-                    const customHeaderKey = req.headers['x-gemini-key'] || req.headers['X-Gemini-Key'] ||'';
+                    const customHeaderKey = req.headers['x-gemini-key'] || req.headers['X-Gemini-Key'] || '';
                     const apiKey = process.env.GEMINI_API_KEY || (typeof customHeaderKey === 'string' && customHeaderKey.trim() !== '' ? customHeaderKey : (process.env.NEXT_PUBLIC_GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || ''));
 
                     if (!apiKey || apiKey.trim() === '') {
@@ -158,44 +261,50 @@ export default defineConfig(({ mode }) => {
                       }
                     });
                     
-                    let config: any = {
-                      temperature: 0.2
-                    };
+                    const requestModel = model || "gemini-4-hydrogen";
+                    const candidateModels = Array.from(new Set([
+                      requestModel,
+                      "gemini-4-hydrogen",
+                      "gemini-3.1-flash-lite",
+                      "gemini-2.5-flash"
+                    ]));
 
-                    if (systemInstruction) config.systemInstruction = systemInstruction;
-                    if (responseMimeType) config.responseMimeType = responseMimeType;
-
-                    const requestModel = model || "gemini-2.5-flash";
-                    console.log('Calling Gemini with model:', requestModel);
-                    
-                    let text = "";
-                    try {
-                      const response = await ai.models.generateContent({
-                        model: requestModel,
-                        contents: prompt,
-                        config
-                      });
-                      text = response.text || "";
-                    } catch (genError: any) {
-                      console.warn(`[Vite Middleware] Falha ao tentar com o modelo ${requestModel}:`, genError.message || genError);
-                      if (requestModel !== "gemini-2.5-flash") {
-                        const fallbackModel = "gemini-2.5-flash";
-                        console.log(`[Vite Middleware] Tentando modelo de fallback alternativo: ${fallbackModel}...`);
-                        try {
-                          const fallbackResponse = await ai.models.generateContent({
-                            model: fallbackModel,
-                            contents: prompt,
-                            config
-                          });
-                          text = fallbackResponse.text || "";
-                          console.log(`[Vite Middleware] Sucesso usando o modelo de fallback ${fallbackModel}!`);
-                        } catch (fallbackError: any) {
-                          console.error('[Vite Middleware] Erro também no modelo de fallback:', fallbackError);
-                          throw fallbackError;
+                    const contentsPayload = imageBase64 && imageMimeType
+                      ? {
+                          parts: [
+                            { inlineData: { mimeType: imageMimeType, data: imageBase64 } },
+                            { text: prompt }
+                          ]
                         }
-                      } else {
-                        throw genError;
+                      : prompt;
+
+                    let text = "";
+                    let lastError: any = null;
+
+                    for (const curModel of candidateModels) {
+                      const isGemini4 = curModel.startsWith('gemini-4');
+                      const config: any = isGemini4 ? {} : { temperature: 0.2 };
+                      if (systemInstruction) config.systemInstruction = systemInstruction;
+                      if (responseMimeType) config.responseMimeType = responseMimeType;
+
+                      try {
+                        const response = await ai.models.generateContent({
+                          model: curModel,
+                          contents: contentsPayload,
+                          config
+                        });
+                        if (response?.text) {
+                          text = response.text;
+                          break;
+                        }
+                      } catch (genError: any) {
+                        console.warn(`[Vite Middleware] Modelo '${curModel}' falhou:`, genError.message || genError);
+                        lastError = genError;
                       }
+                    }
+
+                    if (!text) {
+                      throw lastError || new Error('Nenhuma resposta gerada pelos modelos Gemini.');
                     }
                     
                     console.log('Gemini response successful, text length:', text.length);

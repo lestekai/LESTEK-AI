@@ -1,13 +1,23 @@
-import { Shield, Users, Database, LayoutDashboard, MessageSquare, Activity, Send, Settings, BookOpen } from 'lucide-react';
+import {
+  Shield,
+  Users,
+  Database,
+  LayoutDashboard,
+  MessageSquare,
+  BrainCircuit,
+  Send,
+  FileText,
+  CreditCard,
+} from 'lucide-react';
 
 export const ADMIN_TABS = [
   { id: 'dashboard', label: 'Visão Geral', icon: LayoutDashboard },
-  { id: 'users', label: 'Usuários & Permissões', icon: Users },
-  { id: 'plans', label: 'Solicitações de Planos', icon: BookOpen },
-  { id: 'feedback', label: 'Feedbacks & Suporte', icon: MessageSquare },
+  { id: 'users', label: 'Usuários', icon: Users },
+  { id: 'plans', label: 'Planos', icon: CreditCard },
+  { id: 'feedback', label: 'Feedbacks', icon: MessageSquare },
   { id: 'database', label: 'Banco de Dados', icon: Database },
-  { id: 'ai', label: 'Monitoramento de IA', icon: Activity },
+  { id: 'ai', label: 'Coach IA', icon: BrainCircuit },
   { id: 'notifications', label: 'Notificações', icon: Send },
-  { id: 'logs', label: 'Logs de Sistema', icon: Settings },
-  { id: 'settings', label: 'Configurações Globais', icon: Shield },
+  { id: 'logs', label: 'Auditoria', icon: FileText },
+  { id: 'settings', label: 'Sistema', icon: Shield },
 ];

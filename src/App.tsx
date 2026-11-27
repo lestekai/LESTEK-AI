@@ -8,6 +8,11 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Skeleton } from '../components/Skeleton';
 import PremiumLockModal from '../components/PremiumLockModal';
 import { AuthProvider } from '../components/AuthProvider';
+import { PWAProvider } from '../lib/pwa';
+import { PostOnboardingInstallModal, OfflineIndicator } from '../components/PWAInstallUI';
+import { ReminderScheduler } from '../components/ReminderScheduler';
+import { ThemeProvider } from '../components/ThemeProvider';
+import { useTheme } from 'next-themes';
 
 // Lazy Loaded Pages
 const SplashPage = lazy(() => import('../app/page'));
@@ -79,11 +84,22 @@ function PageTransition({ children }: { children: React.ReactNode }) {
 function Layout() {
   const location = useLocation();
   const { zoomLevel } = useAppStore();
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
+    const safeZoom = Math.min(140, Math.max(65, Number(zoomLevel) || 90));
     // Modify root font size (16px base) to scale the whole app layout proportionally
-    document.documentElement.style.fontSize = `${(zoomLevel / 100) * 16}px`;
+    document.documentElement.style.fontSize = `${(safeZoom / 100) * 16}px`;
   }, [zoomLevel]);
+
+  useEffect(() => {
+    const isDark = resolvedTheme !== 'light';
+    document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', isDark ? '#02040a' : '#f8fafc');
+    }
+  }, [resolvedTheme]);
 
   const hideNavRoutes = ['/', '/login', '/onboarding', '/workouts/active', '/checkout', '/setup', '/plans'];
   const showNav = !hideNavRoutes.includes(location.pathname);
@@ -116,6 +132,9 @@ function Layout() {
         </Routes>
       </AnimatePresence>
       <LevelUpNotification />
+      <ReminderScheduler />
+      <PostOnboardingInstallModal active={location.pathname === '/dashboard'} />
+      <OfflineIndicator />
       {showNav && <BottomNav />}
     </>
   );
@@ -123,13 +142,23 @@ function Layout() {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AuthProvider>
-          <Layout />
-          <PremiumLockModal />
-        </AuthProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="dark"
+      enableSystem={false}
+      disableTransitionOnChange
+      storageKey="evolux-theme"
+    >
+      <QueryClientProvider client={queryClient}>
+        <PWAProvider>
+          <BrowserRouter>
+            <AuthProvider>
+              <Layout />
+              <PremiumLockModal />
+            </AuthProvider>
+          </BrowserRouter>
+        </PWAProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }

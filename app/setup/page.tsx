@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'motion/react';
 
@@ -7,9 +8,29 @@ import { Download, MonitorSmartphone, BellRing, ArrowRight } from 'lucide-react'
 
 export default function SetupAppPage() {
   const navigate = useNavigate();
+  const [notifStatus, setNotifStatus] = useState<string | null>(null);
 
   const handleFinish = () => {
     navigate('/dashboard');
+  };
+
+  const handleRequestNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifStatus('Notificações não são suportadas neste navegador.');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        setNotifStatus('Notificações ativadas com sucesso.');
+      } else if (perm === 'denied') {
+        setNotifStatus('Permissão bloqueada nas configurações do navegador.');
+      } else {
+        setNotifStatus('Solicitação dispensada. Você pode ativar depois.');
+      }
+    } catch {
+      setNotifStatus('Não foi possível solicitar permissão neste contexto.');
+    }
   };
 
   return (
@@ -59,9 +80,15 @@ export default function SetupAppPage() {
             <div>
               <h3 className="font-bold text-text-primary text-sm mb-1">Passo 2: Permitir Notificações</h3>
               <p className="text-[11px] text-text-secondary leading-tight mb-3">Ative as notificações para receber os alertas dos seus treinos e hábitos diários.</p>
-              <button onClick={() => alert('Em ambiente web nativo, isso solicita permissão.')} className="text-[10px] font-bold text-neon-purple bg-neon-purple/10 px-3 py-1.5 rounded-lg w-fit uppercase tracking-widest hover:bg-neon-purple/20 transition-colors">
+              <button
+                onClick={handleRequestNotifications}
+                className="text-[10px] font-bold text-neon-purple bg-neon-purple/10 px-3 py-1.5 rounded-lg w-fit uppercase tracking-widest hover:bg-neon-purple/20 transition-colors"
+              >
                 Solicitar Permissão
               </button>
+              {notifStatus && (
+                <p className="text-[11px] text-text-secondary mt-2">{notifStatus}</p>
+              )}
             </div>
           </motion.div>
         </div>

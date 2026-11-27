@@ -12,24 +12,47 @@ export type ExerciseDefinition = {
   description?: string;
 };
 
+export type ExerciseLibraryItem = ExerciseDefinition;
+
+function normalizeSearchText(str: string): string {
+  return (str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+}
+
 export function findExerciseInLibrary(id: string): ExerciseDefinition | undefined { 
   if (!id) return undefined;
   return EXERCISE_LIBRARY.find(ex => ex.id === id); 
 }
 
-export function searchExercises(query: string, muscleFilter: string = "Todos", difficultyFilter: string = "Todas"): ExerciseDefinition[] {
+export function searchExercises(
+  query: string,
+  muscleFilter: string = "Todos",
+  difficultyFilter: string = "Todas",
+  equipmentFilter: string = "Todos"
+): ExerciseDefinition[] {
   let results = EXERCISE_LIBRARY;
-  if (muscleFilter !== "Todos") {
-    results = results.filter(ex => (ex.targetMuscles || []).includes(muscleFilter));
+  if (muscleFilter && muscleFilter !== "Todos") {
+    const normMuscle = normalizeSearchText(muscleFilter);
+    results = results.filter(ex =>
+      (ex.targetMuscles || []).some(m => normalizeSearchText(m) === normMuscle)
+    );
   }
-  if (difficultyFilter !== "Todas") {
+  if (difficultyFilter && difficultyFilter !== "Todas") {
     results = results.filter(ex => ex.difficulty === difficultyFilter);
   }
-  if (query) {
-    const q = query.toLowerCase();
+  if (equipmentFilter && equipmentFilter !== "Todos") {
+    const normEq = normalizeSearchText(equipmentFilter);
+    results = results.filter(ex => normalizeSearchText(ex.equipment || '') === normEq);
+  }
+  if (query && query.trim()) {
+    const q = normalizeSearchText(query);
     results = results.filter(ex => 
-      ((ex.name || '').toLowerCase().includes(q)) || 
-      ((ex.targetMuscles || []).some(m => (m || '').toLowerCase().includes(q)))
+      normalizeSearchText(ex.name || '').includes(q) || 
+      (ex.targetMuscles || []).some(m => normalizeSearchText(m || '').includes(q)) ||
+      normalizeSearchText(ex.equipment || '').includes(q)
     );
   }
   return results;

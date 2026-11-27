@@ -8,21 +8,21 @@ export interface GeminiPayload {
   model?: string;
   systemInstruction?: string;
   responseMimeType?: string;
+  imageBase64?: string;
+  imageMimeType?: string;
 }
 
 export interface GeminiResponse {
   text: string;
 }
 
-const DEFAULT_MODEL = 'gemini-2.5-flash';
+const DEFAULT_MODEL = 'gemini-4-hydrogen';
 const VALID_MODELS = [
+  'gemini-4-hydrogen',
   'gemini-2.5-flash',
   'gemini-3.1-flash-lite',
-  'gemini-flash-latest',
-  'gemini-2.5-flash',
-  'gemini-3.1-pro-preview',
-  'gemini-3.1-flash-image-preview',
-  'gemini-2.5-flash-image'
+  'gemini-4-neon',
+  'gemini-3.1-pro-preview'
 ];
 
 /**
@@ -37,7 +37,7 @@ export async function generateAI(
   retries = 3,
   delayMs = 1000
 ): Promise<GeminiResponse> {
-  const { prompt, model = DEFAULT_MODEL, systemInstruction, responseMimeType } = payload;
+  const { prompt, model = DEFAULT_MODEL, systemInstruction, responseMimeType, imageBase64, imageMimeType } = payload;
 
   // Verification: Validating that the API Key config is set and ready (backend proxies the actual key)
   // Fallback to client-side env variable injection if Netlify function misses it
@@ -103,6 +103,8 @@ export async function generateAI(
           model,
           systemInstruction,
           responseMimeType,
+          imageBase64,
+          imageMimeType,
         }),
         signal: controller.signal,
       });

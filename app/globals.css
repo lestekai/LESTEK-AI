@@ -1,10 +1,12 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@custom-variant dark (&:where(.dark, .dark *));
+
 @layer base {
   :root {
-    --color-background: #ffffff;
-    --color-surface: #f1f5f9;
+    --color-background: #f8fafc;
+    --color-surface: #ffffff;
     --color-surface-light: #e2e8f0;
     --color-text-primary: #0f172a;
     --color-text-secondary: #475569;
@@ -20,7 +22,7 @@
     --color-text-primary: #ffffff;
     --color-text-secondary: #94a3b8;
     --color-neon-blue: #00d2ff;
-    --color-neon-purple: #3a00ff;
+    --color-neon-purple: #7c3aed;
     --color-neon-pink: #ff0055;
   }
 }
@@ -50,12 +52,15 @@
 
 @layer utilities {
   .text-glow-blue {
-    text-shadow: 0 0 10px rgba(0, 240, 255, 0.7), 0 0 20px rgba(0, 240, 255, 0.5);
+    text-shadow: none;
   }
   .dark .text-glow-blue {
     text-shadow: 0 0 10px rgba(0, 240, 255, 0.7), 0 0 20px rgba(0, 240, 255, 0.5);
   }
   .text-glow-purple {
+    text-shadow: none;
+  }
+  .dark .text-glow-purple {
     text-shadow: 0 0 10px rgba(176, 38, 255, 0.7), 0 0 20px rgba(176, 38, 255, 0.5);
   }
   .box-glow-blue {

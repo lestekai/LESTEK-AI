@@ -1,132 +1,201 @@
-import { useState, useEffect } from 'react';
+'use client';
+
+import { useState, useEffect, useCallback } from 'react';
 import { db, auth } from '@/lib/firebase';
 import { collection, getCountFromServer } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { Database, HardDrive, BarChart2, AlertTriangle, TerminalSquare } from 'lucide-react';
+import { RefreshCw, AlertTriangle, ShieldCheck } from 'lucide-react';
 import AdminDiagnostics from './AdminDiagnostics';
 
+interface TableMetric {
+  name: string;
+  label: string;
+  rows: number;
+  estMbPerDoc: number;
+  sizeMb: string;
+}
+
+const TRACKED_COLLECTIONS: Array<{ name: string; label: string; estMbPerDoc: number }> = [
+  { name: 'profiles', label: 'Perfis de Usuários', estMbPerDoc: 0.05 },
+  { name: 'tasks', label: 'Tarefas & Hábitos', estMbPerDoc: 0.1 },
+  { name: 'workouts', label: 'Treinos Ativos', estMbPerDoc: 0.2 },
+  { name: 'workout_history', label: 'Histórico de Treinos', estMbPerDoc: 0.15 },
+  { name: 'workout_generation_requests', label: 'Requisições IA de Treino', estMbPerDoc: 0.05 },
+  { name: 'ai_memory', label: 'Memória do Coach IA', estMbPerDoc: 0.1 },
+  { name: 'ai_history', label: 'Histórico de Prompts IA', estMbPerDoc: 0.08 },
+  { name: 'finances', label: 'Registros Financeiros', estMbPerDoc: 0.05 },
+  { name: 'user_inventory', label: 'Inventário Cosmético', estMbPerDoc: 0.05 },
+  { name: 'notifications', label: 'Notificações', estMbPerDoc: 0.03 },
+  { name: 'feedbacks', label: 'Feedbacks & Suporte', estMbPerDoc: 0.03 },
+  { name: 'admin_logs', label: 'Logs de Auditoria', estMbPerDoc: 0.03 },
+  { name: 'system', label: 'Configurações Globais', estMbPerDoc: 0.01 },
+];
+
 export default function AdminDatabase() {
-  const [tables, setTables] = useState<any[]>([]);
+  const [tables, setTables] = useState<TableMetric[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  useEffect(() => {
-    const est = async () => {
-      const getSafeCount = async (col) => {
-        try {
-          const snap = await getCountFromServer(collection(db, col));
-          return snap.data().count;
-        } catch(e) { return 0; }
-      };
+  const fetchCounts = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      let failedCount = 0;
+      const results = await Promise.all(
+        TRACKED_COLLECTIONS.map(async (col) => {
+          try {
+            const snap = await getCountFromServer(collection(db, col.name));
+            const rows = snap.data().count || 0;
+            return {
+              ...col,
+              rows,
+              sizeMb: (rows * col.estMbPerDoc).toFixed(2),
+            };
+          } catch {
+            failedCount++;
+            return {
+              ...col,
+              rows: 0,
+              sizeMb: '0.00',
+            };
+          }
+        })
+      );
 
-      const u = await getSafeCount('profiles');
-      const t = await getSafeCount('tasks');
-      const w = await getSafeCount('workouts');
-      const h = await getSafeCount('workout_history');
-      const f = await getSafeCount('feedbacks');
-      const am = await getSafeCount('ai_memory');
-      const fin = await getSafeCount('finances');
-      const inv = await getSafeCount('user_inventory');
-
-      setTables([
-        { name: 'profiles', rows: u || 0, sizeMb: ((u || 0) * 0.05).toFixed(2) },
-        { name: 'tasks', rows: t || 0, sizeMb: ((t || 0) * 0.1).toFixed(2) },
-        { name: 'workouts', rows: w || 0, sizeMb: ((w || 0) * 0.2).toFixed(2) },
-        { name: 'workout_history', rows: h || 0, sizeMb: ((h || 0) * 0.15).toFixed(2) },
-        { name: 'ai_memory', rows: am || 0, sizeMb: ((am || 0) * 0.1).toFixed(2) },
-        { name: 'finances', rows: fin || 0, sizeMb: ((fin || 0) * 0.05).toFixed(2) },
-        { name: 'user_inventory', rows: inv || 0, sizeMb: ((inv || 0) * 0.05).toFixed(2) },
-        { name: 'feedbacks', rows: f || 0, sizeMb: ((f || 0) * 0.03).toFixed(2) },
-      ]);
-    };
-
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        est();
+      setTables(results);
+      if (failedCount === TRACKED_COLLECTIONS.length) {
+        setErrorMsg('Não foi possível consultar as coleções do Firestore. Verifique suas permissões de administrador.');
+      } else if (failedCount > 0) {
+        setErrorMsg(`${failedCount} coleção(ões) não puderam ser contadas por falta de permissão ou índice.`);
       }
-    });
-
-    return () => unsubscribe();
+    } catch (err: any) {
+      setErrorMsg('Erro ao inspecionar coleções: ' + (err?.message || 'falha inesperada'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  const totalUsedMb = tables.reduce((acc, curr) => acc + parseFloat(curr.sizeMb), 0).toFixed(2);
-  const maxCapacityMb = 1024; // 1GB
-  const percentUsed = (parseFloat(totalUsedMb) / maxCapacityMb) * 100;
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      if (user) {
+        fetchCounts();
+      }
+    });
+    return () => unsubscribe();
+  }, [fetchCounts]);
+
+  const totalRows = tables.reduce((acc, curr) => acc + curr.rows, 0);
+  const totalUsedMbNum = tables.reduce((acc, curr) => acc + parseFloat(curr.sizeMb), 0);
+  const totalUsedMb = totalUsedMbNum.toFixed(2);
+  const maxCapacityMb = 1024;
+  const percentUsed = Math.min(100, (totalUsedMbNum / maxCapacityMb) * 100);
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3 mb-8">
-        <Database className="text-emerald-500" size={24} />
-        <h2 className="text-xl font-bold font-display">Console do Banco de Dados</h2>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold font-display text-text-primary">Banco de Dados</h1>
+          <p className="text-xs text-text-secondary mt-0.5">Integridade de perfis, contagens por coleção e regras de segurança</p>
+        </div>
+        <button
+          onClick={fetchCounts}
+          disabled={loading}
+          className="px-4 py-2 rounded-lg bg-surface border border-surface-light hover:border-neon-blue/40 text-xs font-semibold text-text-secondary hover:text-text-primary flex items-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
+        >
+          <RefreshCw size={14} className={loading ? 'animate-spin text-neon-blue' : ''} />
+          Atualizar Contagens
+        </button>
       </div>
-      <AdminDiagnostics />
 
-      
-        
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs flex items-center gap-2">
+          <AlertTriangle size={16} className="shrink-0 text-amber-400" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
 
-      <div className="bg-surface border border-surface-light p-6 rounded-2xl">
-        <h3 className="text-sm font-bold text-text-secondary uppercase tracking-widest mb-6">Uso de Armazenamento Geral</h3>
-        
-        <div className="flex items-end gap-2 mb-2">
-           <span className="text-4xl font-black">{totalUsedMb} MB</span>
-           <span className="text-sm font-bold text-text-secondary pb-1">/ {maxCapacityMb} MB</span>
+      <AdminDiagnostics onDataUpdated={fetchCounts} />
+
+      <div className="bg-surface border border-surface-light p-5 rounded-xl space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-text-primary">Volume Estimado de Documentos</h2>
+            <p className="text-xs text-text-secondary mt-0.5">Estimativa aproximada por volume de documentos no Firestore</p>
+          </div>
+          <div className="text-right font-mono tabular-nums">
+            <span className="text-2xl font-bold text-text-primary">{totalUsedMb} MB</span>
+            <span className="text-xs text-text-secondary ml-1.5">/ {maxCapacityMb} MB</span>
+          </div>
         </div>
 
-        <div className="h-4 bg-background rounded-full overflow-hidden border border-text-primary/10 mb-4">
-          <div 
-            className="h-full bg-emerald-500" 
-            style={{ width: `${percentUsed < 1 ? 1 : percentUsed}%` }}
+        <div className="h-2.5 bg-background rounded-full overflow-hidden border border-surface-light">
+          <div
+            className="h-full bg-neon-blue transition-all"
+            style={{ width: `${Math.max(percentUsed, totalRows > 0 ? 1.5 : 0)}%` }}
           />
         </div>
 
-        <div className="flex justify-between text-xs text-text-secondary">
-          <span>{percentUsed.toFixed(2)}% Utilizado</span>
-          <span>Plano Firebase Spark/Blaze</span>
+        <div className="flex flex-wrap justify-between gap-2 text-xs text-text-secondary font-mono tabular-nums">
+          <span>{totalRows} documento(s) totais</span>
+          <span>{percentUsed.toFixed(2)}% da cota de referência (1 GB)</span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <div className="bg-surface border border-surface-light p-6 rounded-2xl">
-           <div className="flex items-center gap-2 mb-6">
-             <BarChart2 className="text-neon-blue" size={20} />
-             <h3 className="text-sm font-bold text-text-secondary uppercase tracking-widest">Tabelas Ativas</h3>
-           </div>
-           
-           <div className="space-y-4">
-             {tables.map(table => (
-               <div key={table.name} className="flex items-center justify-between p-3 rounded-xl bg-background border border-text-primary/5">
-                 <div>
-                   <div className="text-sm font-bold text-text-primary">{table.name}</div>
-                   <div className="text-[10px] text-text-secondary">{table.rows} registros</div>
-                 </div>
-                 <div className="text-sm font-bold text-neon-blue">{table.sizeMb} MB</div>
-               </div>
-             ))}
-           </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <div className="lg:col-span-2 bg-surface border border-surface-light rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-surface-light">
+            <h2 className="text-sm font-semibold text-text-primary">Coleções Ativas</h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm whitespace-nowrap">
+              <thead className="text-xs font-medium text-text-secondary border-b border-surface-light bg-background/40">
+                <tr>
+                  <th className="px-5 py-2.5">Coleção</th>
+                  <th className="px-5 py-2.5">Descrição</th>
+                  <th className="px-5 py-2.5 text-right">Docs</th>
+                  <th className="px-5 py-2.5 text-right">Estimativa</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-surface-light">
+                {tables.map((table) => (
+                  <tr key={table.name} className="hover:bg-text-primary/[0.02]">
+                    <td className="px-5 py-2.5 font-mono text-xs font-semibold text-text-primary">{table.name}</td>
+                    <td className="px-5 py-2.5 text-xs text-text-secondary">{table.label}</td>
+                    <td className="px-5 py-2.5 text-xs font-mono tabular-nums text-right text-text-primary">{table.rows}</td>
+                    <td className="px-5 py-2.5 text-xs font-mono tabular-nums text-right text-neon-blue">~{table.sizeMb} MB</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
 
-        <div className="bg-surface border border-surface-light p-6 rounded-2xl">
-           <div className="flex items-center gap-2 mb-6">
-             <HardDrive className="text-neon-purple" size={20} />
-             <h3 className="text-sm font-bold text-text-secondary uppercase tracking-widest">Informações de Sistema</h3>
-           </div>
-           
-           <div className="space-y-6">
-              <div className="flex items-center justify-between border-b border-surface-light pb-3">
-                <span className="text-xs text-text-secondary">Conexão Backend</span>
-                <span className="text-xs font-bold text-emerald-500 uppercase tracking-widest px-2 py-1 bg-emerald-500/10 rounded">Online</span>
-              </div>
-              <div className="flex items-center justify-between border-b border-surface-light pb-3">
-                <span className="text-xs text-text-secondary">Plataforma</span>
-                <span className="text-xs font-bold text-text-primary">Firebase (Firestore)</span>
-              </div>
-              <div className="flex items-center justify-between border-b border-surface-light pb-3">
-                <span className="text-xs text-text-secondary">Security Rules</span>
-                <span className="text-xs font-bold text-emerald-500">Ativado (Todas Tabelas)</span>
-              </div>
-              <div className="flex items-center justify-between border-b border-surface-light pb-3">
-                <span className="text-xs text-text-secondary">Realtime</span>
-                <span className="text-xs font-bold text-emerald-500">Pronto</span>
-              </div>
-           </div>
+        <div className="bg-surface border border-surface-light rounded-xl p-5">
+          <h2 className="text-sm font-semibold text-text-primary mb-4">Segurança e Arquitetura</h2>
+          <div className="divide-y divide-surface-light text-xs">
+            <div className="py-3 first:pt-0 flex items-center justify-between gap-2">
+              <span className="text-text-secondary">Conexão</span>
+              <span className="font-semibold text-emerald-400">Online</span>
+            </div>
+            <div className="py-3 flex items-center justify-between gap-2">
+              <span className="text-text-secondary">Banco</span>
+              <span className="font-semibold text-text-primary">Firebase Firestore</span>
+            </div>
+            <div className="py-3 flex items-center justify-between gap-2">
+              <span className="text-text-secondary">Security Rules</span>
+              <span className="font-semibold text-emerald-400 flex items-center gap-1">
+                <ShieldCheck size={13} /> UID + Admin
+              </span>
+            </div>
+            <div className="py-3 flex items-center justify-between gap-2">
+              <span className="text-text-secondary">Senhas em texto</span>
+              <span className="font-semibold text-emerald-400">Bloqueadas</span>
+            </div>
+            <div className="py-3 last:pb-0 flex items-center justify-between gap-2">
+              <span className="text-text-secondary">Tempo real</span>
+              <span className="font-semibold text-neon-blue">onSnapshot ativo</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>

@@ -1,114 +1,141 @@
-import { useEffect, useState } from 'react';
+'use client';
+
+import { useEffect, useState, useCallback } from 'react';
 import { db, auth } from '@/lib/firebase';
-import { collection, getCountFromServer, query, where, getDocs } from 'firebase/firestore';
+import { collection, getCountFromServer, getDocs } from 'firebase/firestore';
 import { onAuthStateChanged } from 'firebase/auth';
-import { Users, Activity, Target, Zap, Shield, Crown } from 'lucide-react';
+import { parseTimestampMs } from '@/lib/admin';
+import { RefreshCw, AlertTriangle } from 'lucide-react';
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts';
 
+interface OverviewStats {
+  totalUsers: number;
+  activeUsers: number;
+  pendingOrSuspendedUsers: number;
+  bannedUsers: number;
+  totalTasks: number;
+  baseUsers: number;
+  orbitUsers: number;
+  novaUsers: number;
+  infiniteUsers: number;
+  weeklyGrowth: number;
+  activeRate: number;
+}
+
 export default function AdminOverview() {
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useState<OverviewStats>({
     totalUsers: 0,
     activeUsers: 0,
+    pendingOrSuspendedUsers: 0,
     bannedUsers: 0,
     totalTasks: 0,
     baseUsers: 0,
     orbitUsers: 0,
     novaUsers: 0,
-    infiniteUsers: 0
+    infiniteUsers: 0,
+    weeklyGrowth: 0,
+    activeRate: 0,
   });
+  const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [growthData, setGrowthData] = useState<Array<{ date: string; usuarios: number }>>([]);
 
-  const [growthData, setGrowthData] = useState<any[]>([]);
-
-  const fetchStats = async () => {
+  const fetchStats = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
     try {
-      let totalUsers = 0;
+      const [allUsersSnap, totalTasksSnap] = await Promise.all([
+        getDocs(collection(db, 'profiles')),
+        getCountFromServer(collection(db, 'tasks')).catch(() => null),
+      ]);
+
+      const allUsers = allUsersSnap.docs.map((d) => d.data());
+      const totalUsers = allUsers.length;
       let activeUsers = 0;
       let bannedUsers = 0;
-      let totalTasks = 0;
-      let allUsers: any[] = [];
-
-      try {
-        const totalUsersSnap = await getCountFromServer(collection(db, 'profiles'));
-        totalUsers = totalUsersSnap.data().count;
-        const activeUsersSnap = await getCountFromServer(query(collection(db, 'profiles'), where('status', '==', 'active')));
-        activeUsers = activeUsersSnap.data().count;
-        const bannedUsersSnap = await getCountFromServer(query(collection(db, 'profiles'), where('status', '==', 'banned')));
-        bannedUsers = bannedUsersSnap.data().count;
-        const totalTasksSnap = await getCountFromServer(collection(db, 'tasks'));
-        totalTasks = totalTasksSnap.data().count;
-        
-        const allUsersSnap = await getDocs(collection(db, 'profiles'));
-        allUsers = allUsersSnap.docs.map(d => d.data());
-      } catch (err) {
-        console.warn('Firestore fetch in AdminOverview failed, falling back to basic defaults:', err);
-      }
-      
+      let pendingOrSuspendedUsers = 0;
       let baseUsers = 0;
       let orbitUsers = 0;
       let novaUsers = 0;
       let infiniteUsers = 0;
-      
-      if (allUsers.length > 0) {
-        allUsers.forEach(u => {
-           const plan = u.equipped_cosmetics?.plan || u.plan || 'base';
-           if (plan === 'base') baseUsers++;
-           if (plan === 'orbit') orbitUsers++;
-           if (plan === 'nova') novaUsers++;
-           if (plan === 'infinite') infiniteUsers++;
-        });
-      }
-  
+
+      allUsers.forEach((u: any) => {
+        const st = u.status || 'active';
+        if (st === 'active') activeUsers++;
+        else if (st === 'banned') bannedUsers++;
+        else pendingOrSuspendedUsers++;
+
+        const plan = u.equipped_cosmetics?.plan || u.plan || 'base';
+        if (plan === 'orbit') orbitUsers++;
+        else if (plan === 'nova') novaUsers++;
+        else if (plan === 'infinite') infiniteUsers++;
+        else baseUsers++;
+      });
+
+      const totalTasks = totalTasksSnap ? totalTasksSnap.data().count : 0;
+      const activeRate = totalUsers > 0 ? Math.round((activeUsers / totalUsers) * 100) : 0;
+
       const now = new Date();
-  
-      const d15DaysAgo = new Date(now);
-      d15DaysAgo.setDate(now.getDate() - 15);
-      
-      const d7DaysAgo = new Date(now);
-      d7DaysAgo.setDate(now.getDate() - 7);
-  
-      const users15DaysAgo = allUsers.length > 0 ? allUsers.filter(u => new Date(u.created_at) <= d15DaysAgo).length : 0;
-      const users7DaysAgo = allUsers.length > 0 ? allUsers.filter(u => new Date(u.created_at) <= d7DaysAgo).length : 0;
-      
+      const endOf14DaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 14, 23, 59, 59, 999).getTime();
+      const endOf7DaysAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7, 23, 59, 59, 999).getTime();
+
+      const users14DaysAgo = allUsers.filter((u: any) => {
+        const ms = parseTimestampMs(u.created_at);
+        return ms > 0 && ms <= endOf14DaysAgo;
+      }).length;
+      const users7DaysAgo = allUsers.filter((u: any) => {
+        const ms = parseTimestampMs(u.created_at);
+        return ms > 0 && ms <= endOf7DaysAgo;
+      }).length;
+
+      const newPrevWeek = Math.max(0, users7DaysAgo - users14DaysAgo);
+      const newThisWeek = Math.max(0, totalUsers - users7DaysAgo);
+
       let weeklyGrowth = 0;
-      if (users15DaysAgo > 0) {
-        weeklyGrowth = Math.round(((users7DaysAgo - users15DaysAgo) / users15DaysAgo) * 100);
-      } else if (users7DaysAgo > 0) {
+      if (newPrevWeek > 0) {
+        weeklyGrowth = Math.round(((newThisWeek - newPrevWeek) / newPrevWeek) * 100);
+      } else if (newThisWeek > 0) {
         weeklyGrowth = 100;
       }
-  
+
       setStats({
-        totalUsers: totalUsers || 0,
-        activeUsers: activeUsers || 0,
-        bannedUsers: bannedUsers || 0,
-        totalTasks: totalTasks || 0,
+        totalUsers,
+        activeUsers,
+        pendingOrSuspendedUsers,
+        bannedUsers,
+        totalTasks,
         baseUsers,
         orbitUsers,
         novaUsers,
         infiniteUsers,
-        weeklyGrowth
+        weeklyGrowth,
+        activeRate,
       });
-  
-      const data = [];
+
+      const data: Array<{ date: string; usuarios: number }> = [];
       for (let i = 14; i >= 0; i--) {
-        const d = new Date();
-        d.setDate(now.getDate() - i);
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i, 23, 59, 59, 999);
+        const endMs = d.getTime();
         const displayDate = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
-  
-        const usersUpToDate = allUsers.length > 0 ? allUsers.filter(u => {
-          const uDate = new Date(u.created_at);
-          return uDate <= d;
-        }).length : 0;
-  
+
+        const usersUpToDate = allUsers.filter((u: any) => {
+          const ms = parseTimestampMs(u.created_at);
+          return ms > 0 && ms <= endMs;
+        }).length;
+
         data.push({
           date: displayDate,
           usuarios: usersUpToDate,
         });
       }
       setGrowthData(data);
-    } catch (e) {
-      console.warn('AdminOverview error or insufficient permissions:', e);
+    } catch (err: any) {
+      console.error('AdminOverview fetch error:', err);
+      setErrorMsg('Não foi possível carregar os indicadores: ' + (err?.message || 'erro de permissão'));
+    } finally {
+      setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -117,136 +144,129 @@ export default function AdminOverview() {
       }
     });
     return () => unsubscribe();
-  }, []);
+  }, [fetchStats]);
+
+  const plans = [
+    { name: 'Base', tier: 'Gratuito', count: stats.baseUsers, accent: 'text-text-primary' },
+    { name: 'Orbit', tier: 'Intermediário', count: stats.orbitUsers, accent: 'text-neon-blue' },
+    { name: 'Nova', tier: 'Premium', count: stats.novaUsers, accent: 'text-amber-400' },
+    { name: 'Infinite', tier: 'Elite', count: stats.infiniteUsers, accent: 'text-sky-400' },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center gap-3 mb-8">
-        <Activity className="text-neon-blue" size={24} />
-        <h2 className="text-xl font-bold font-display">Visão Geral da Plataforma</h2>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold font-display text-text-primary">Visão Geral</h1>
+          <p className="text-xs text-text-secondary mt-0.5">Indicadores consolidados da plataforma</p>
+        </div>
+        <button
+          onClick={fetchStats}
+          disabled={loading}
+          className="px-4 py-2 rounded-lg bg-surface border border-surface-light hover:border-neon-blue/40 text-xs font-semibold text-text-secondary hover:text-text-primary flex items-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap"
+        >
+          <RefreshCw size={14} className={loading ? 'animate-spin text-neon-blue' : ''} />
+          Atualizar
+        </button>
       </div>
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-surface rounded-2xl p-5 border border-surface-light">
-          <div className="flex items-start justify-between mb-2">
-            <span className="text-xs font-bold text-text-secondary uppercase tracking-widest">Total Usuários</span>
-            <Users size={16} className="text-neon-blue" />
+      {errorMsg && (
+        <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-center gap-2">
+          <AlertTriangle size={16} className="shrink-0 text-red-400" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
+      {/* Unified KPI Strip */}
+      <div className="bg-surface border border-surface-light rounded-xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-surface-light">
+        <div className="p-5">
+          <div className="text-xs font-medium text-text-secondary">Total de Usuários</div>
+          <div className="text-2xl font-bold font-mono tabular-nums mt-1.5">
+            {loading ? '—' : stats.totalUsers}
           </div>
-          <div className="text-3xl font-black">{stats.totalUsers}</div>
-          <div className="text-[10px] text-emerald-500 font-bold mt-2">
+          <div className={`text-xs font-mono tabular-nums mt-1 ${stats.weeklyGrowth >= 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
             {stats.weeklyGrowth > 0 ? '+' : ''}{stats.weeklyGrowth}% esta semana
           </div>
         </div>
 
-        <div className="bg-surface rounded-2xl p-5 border border-surface-light">
-          <div className="flex items-start justify-between mb-2">
-            <span className="text-xs font-bold text-text-secondary uppercase tracking-widest">Usuários Ativos</span>
-            <Activity size={16} className="text-emerald-500" />
+        <div className="p-5">
+          <div className="text-xs font-medium text-text-secondary">Usuários Ativos</div>
+          <div className="text-2xl font-bold font-mono tabular-nums mt-1.5">
+            {loading ? '—' : stats.activeUsers}
           </div>
-          <div className="text-3xl font-black">{stats.activeUsers}</div>
-          <div className="text-[10px] text-text-secondary mt-2">Retenção de 85%</div>
+          <div className="text-xs text-text-secondary font-mono tabular-nums mt-1">
+            {stats.activeRate}% ativos · {stats.pendingOrSuspendedUsers} pend./susp.
+          </div>
         </div>
 
-        <div className="bg-surface rounded-2xl p-5 border border-surface-light">
-          <div className="flex items-start justify-between mb-2">
-            <span className="text-xs font-bold text-text-secondary uppercase tracking-widest">Contas Banidas</span>
-            <Shield size={16} className="text-red-500" />
+        <div className="p-5">
+          <div className="text-xs font-medium text-text-secondary">Contas Banidas</div>
+          <div className="text-2xl font-bold font-mono tabular-nums mt-1.5 text-red-400">
+            {loading ? '—' : stats.bannedUsers}
           </div>
-          <div className="text-3xl font-black">{stats.bannedUsers}</div>
-          <div className="text-[10px] text-text-secondary mt-2">Segurança Ativa</div>
+          <div className="text-xs text-text-secondary mt-1">Acesso bloqueado</div>
         </div>
 
-        <div className="bg-surface rounded-2xl p-5 border border-surface-light">
-          <div className="flex items-start justify-between mb-2">
-            <span className="text-xs font-bold text-text-secondary uppercase tracking-widest">Tarefas Executadas</span>
-            <Target size={16} className="text-neon-purple" />
+        <div className="p-5">
+          <div className="text-xs font-medium text-text-secondary">Tarefas no Banco</div>
+          <div className="text-2xl font-bold font-mono tabular-nums mt-1.5">
+            {loading ? '—' : stats.totalTasks}
           </div>
-          <div className="text-3xl font-black">{stats.totalTasks}</div>
-          <div className="text-[10px] text-text-secondary mt-2">No banco de dados</div>
+          <div className="text-xs text-text-secondary mt-1">Registros persistidos</div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Chart */}
-        <div className="lg:col-span-2 bg-surface rounded-2xl p-6 border border-surface-light">
-          <h3 className="text-sm font-bold text-text-secondary uppercase tracking-widest mb-6">Crescimento de Usuários</h3>
-          <div className="h-[300px] w-full">
-            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
-              <AreaChart data={growthData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorUsers" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#00f0ff" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#00f0ff" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <XAxis dataKey="date" stroke="#666" fontSize={10} tickLine={false} axisLine={false} />
-                <YAxis stroke="#666" fontSize={10} tickLine={false} axisLine={false} />
-                <Tooltip 
-                  contentStyle={{ backgroundColor: '#111', border: '1px solid #333', borderRadius: '8px' }}
-                  itemStyle={{ color: '#00f0ff' }}
-                />
-                <Area type="monotone" dataKey="usuarios" stroke="#00f0ff" strokeWidth={3} fillOpacity={1} fill="url(#colorUsers)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+      {/* 2-column chart + plans table */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
+        <div className="lg:col-span-2 bg-surface border border-surface-light rounded-xl p-5 flex flex-col">
+          <h2 className="text-sm font-semibold text-text-primary mb-4">
+            Crescimento Acumulado (15 dias)
+          </h2>
+          {loading ? (
+            <div className="h-[260px] flex items-center justify-center text-xs text-text-secondary">
+              Carregando gráfico...
+            </div>
+          ) : (
+            <div className="h-[260px] w-full">
+              <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0}>
+                <AreaChart data={growthData} margin={{ top: 4, right: 8, left: -20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="colorUsers" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="#00d2ff" stopOpacity={0.25} />
+                      <stop offset="95%" stopColor="#00d2ff" stopOpacity={0} />
+                    </linearGradient>
+                  </defs>
+                  <XAxis dataKey="date" stroke="#64748b" fontSize={11} tickLine={false} axisLine={false} />
+                  <YAxis stroke="#64748b" fontSize={11} tickLine={false} axisLine={false} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{ backgroundColor: '#070a14', border: '1px solid #0d1326', borderRadius: '8px', fontSize: '12px' }}
+                    itemStyle={{ color: '#00d2ff' }}
+                  />
+                  <Area type="monotone" dataKey="usuarios" name="Usuários" stroke="#00d2ff" strokeWidth={2} fillOpacity={1} fill="url(#colorUsers)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </div>
 
-        {/* Plan Distribution */}
-        <div className="bg-surface rounded-2xl p-6 border border-surface-light flex flex-col">
-          <h3 className="text-sm font-bold text-text-secondary uppercase tracking-widest mb-6">Métricas de Planos</h3>
-          <div className="flex-1 flex flex-col justify-center gap-6">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-text-primary/5 flex items-center justify-center border border-text-primary/10">
-                   <Target size={18} className="text-text-secondary" />
+        <div className="bg-surface border border-surface-light rounded-xl p-5 flex flex-col">
+          <h2 className="text-sm font-semibold text-text-primary mb-4">Distribuição por Plano</h2>
+          <div className="flex-1 divide-y divide-surface-light flex flex-col justify-center">
+            {plans.map((p) => {
+              const pct = stats.totalUsers > 0 ? Math.round((p.count / stats.totalUsers) * 100) : 0;
+              return (
+                <div key={p.name} className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-4">
+                  <div>
+                    <div className={`text-sm font-semibold ${p.accent}`}>{p.name}</div>
+                    <div className="text-xs text-text-secondary">{p.tier}</div>
+                  </div>
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="text-base font-bold text-text-primary">{loading ? '—' : p.count}</div>
+                    <div className="text-xs text-text-secondary">{pct}%</div>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-sm font-bold">Base</div>
-                  <div className="text-[10px] text-text-secondary uppercase tracking-widest">Usuários Comuns</div>
-                </div>
-              </div>
-              <div className="text-xl font-black">{stats.baseUsers}</div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-neon-blue/10 flex items-center justify-center border border-neon-blue/20">
-                   <Crown size={18} className="text-neon-blue" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-neon-blue">Orbit</div>
-                  <div className="text-[10px] text-text-secondary uppercase tracking-widest">Acesso Especial</div>
-                </div>
-              </div>
-              <div className="text-xl font-black">{stats.orbitUsers}</div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20">
-                   <Crown size={18} className="text-amber-500" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-amber-500">Nova</div>
-                  <div className="text-[10px] text-text-secondary uppercase tracking-widest">Acesso Premium</div>
-                </div>
-              </div>
-              <div className="text-xl font-black">{stats.novaUsers}</div>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-neon-purple/10 flex items-center justify-center border border-neon-purple/20">
-                   <Zap size={18} className="text-neon-purple" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-neon-purple">Infinite</div>
-                  <div className="text-[10px] text-text-secondary uppercase tracking-widest">Acesso Total</div>
-                </div>
-              </div>
-              <div className="text-xl font-black">{stats.infiniteUsers}</div>
-            </div>
+              );
+            })}
           </div>
         </div>
       </div>

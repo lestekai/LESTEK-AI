@@ -1,17 +1,42 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useMemo } from 'react';
 import { useAppStore } from '@/lib/store';
-import { COSMETICS, ACHIEVEMENTS, PLANET_MISSIONS, getUnlockedPlanets, getRankTier, CosmeticType, calculateAvatarLevel } from '@/lib/evolux';
+import { useWorkoutStore } from '@/lib/workoutStore';
+import { useSystemStore } from '@/lib/systemStore';
+import { FeatureDisabledState } from '@/components/FeatureDisabledState';
+import {
+  COSMETICS,
+  ACHIEVEMENTS,
+  PLANET_MISSIONS,
+  getRankTier,
+  CosmeticType,
+  buildEvoluxContext,
+  isCosmeticUnlocked,
+} from '@/lib/evolux';
 import { BottomNav } from '@/components/BottomNav';
 import { motion, AnimatePresence } from 'motion/react';
-import { Star, Shield, Zap, Sparkles, Trophy, Lock } from 'lucide-react';
+import { Star, Zap, Sparkles, Trophy, Lock } from 'lucide-react';
 import { Header } from '@/components/Header';
 import { CosmicAvatar } from '@/components/CosmicAvatar';
 
 export default function AvatarPage() {
-  const { profile } = useAppStore();
+  const { profile, tasks, transactions, financeBoxes } = useAppStore();
+  const { workoutHistory } = useWorkoutStore();
+  const { features, loaded: systemLoaded } = useSystemStore();
   const [activeTab, setActiveTab] = useState<'status' | 'cosmetics' | 'achievements'>('status');
+
+  const evalCtx = useMemo(
+    () =>
+      buildEvoluxContext({
+        profile,
+        tasks,
+        transactions,
+        financeBoxes,
+        workoutHistory,
+      }),
+    [profile, tasks, transactions, financeBoxes, workoutHistory]
+  );
 
   if (!profile) return null;
 
@@ -119,6 +144,14 @@ export default function AvatarPage() {
           {/* TAB: COSMETICS */}
           {activeTab === 'cosmetics' && (
             <motion.div key="cosmet" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-8">
+              {systemLoaded && !features.store ? (
+                <FeatureDisabledState
+                  title="Loja de Cosméticos Pausada"
+                  description="A vitrine de cosméticos foi temporariamente desativada nas configurações do sistema."
+                  backPath="/dashboard"
+                />
+              ) : (
+                <>
               {['aura', 'coroa', 'olhos', 'armadura', 'arma', 'satelite', 'particula'].map(cat => {
                 const title = cat === 'aura' ? 'Auras de Energia' : cat === 'coroa' ? 'Coroas Cósmicas' : cat === 'olhos' ? 'Visão Focal' : cat === 'armadura' ? 'Armaduras' : cat === 'arma' ? 'Armamentos' : cat === 'satelite' ? 'Satélites' : 'Partículas Orbitais';
                 const items = COSMETICS.filter(c => c.type === cat);
@@ -130,8 +163,7 @@ export default function AvatarPage() {
                     <div className="grid grid-cols-2 gap-3">
                       {items.map(item => {
                         const isEquipped = profile.equippedCosmetics?.[cat as CosmeticType] === item.id;
-                        const achievement = ACHIEVEMENTS.find(a => a.rewardCosmeticId === item.id);
-                        const isUnlocked = item.unlockCondition.toLowerCase() === 'padrão' || (achievement && achievement.requirement(profile)) || profile.unlockedCosmetics?.includes(item.id);
+                        const isUnlocked = isCosmeticUnlocked(item, evalCtx);
                         
                         return (
                           <div 
@@ -139,7 +171,7 @@ export default function AvatarPage() {
                             onClick={() => {
                               if (isUnlocked) {
                                 const { equipCosmetic } = useAppStore.getState();
-                                equipCosmetic(cat as CosmeticType, item.id);
+                                equipCosmetic(cat as CosmeticType, isEquipped ? '' : item.id);
                               }
                             }}
                             className={`p-4 rounded-xl border flex flex-col justify-between min-h-[120px] relative overflow-hidden transition-all cursor-pointer ${
@@ -155,14 +187,16 @@ export default function AvatarPage() {
                                <div className="absolute top-0 right-0 w-16 h-16 blur-2xl opacity-40 rounded-full pointer-events-none" style={{ backgroundColor: item.color }} />
                             )}
                             <div className="relative z-10">
-                               <p className={`text-[9px] font-bold uppercase tracking-widest mb-1 px-1.5 py-0.5 rounded-sm inline-block ${item.rarity === 'common' ? 'bg-gray-500/20 text-gray-400' : item.rarity === 'rare' ? 'bg-blue-500/20 text-neon-blue' : item.rarity === 'epic' ? 'bg-purple-500/20 text-neon-purple' : 'bg-amber-500/20 text-amber-500'}`}>{item.rarity}</p>
+                               <p className={`text-[9px] font-bold uppercase tracking-widest mb-1 px-1.5 py-0.5 rounded-sm inline-block ${item.rarity === 'common' ? 'bg-gray-500/20 text-gray-400' : item.rarity === 'rare' ? 'bg-blue-500/20 text-neon-blue' : item.rarity === 'epic' ? 'bg-purple-500/20 text-purple-400' : 'bg-amber-500/20 text-amber-500'}`}>{item.rarity}</p>
                                <h4 className="font-bold text-sm text-text-primary mt-1 leading-tight">{item.name}</h4>
                             </div>
                             <div className="relative z-10">
                               {isEquipped ? (
                                 <div className="text-[10px] font-bold text-neon-blue uppercase mt-3 bg-neon-blue/20 py-1 px-2 rounded-md inline-block">Equipado</div>
                               ) : (
-                                <p className="text-[9px] text-text-secondary mt-3 leading-tight opacity-80">{isUnlocked ? 'Clique para Equipar' : `Desbloqueio: ${item.unlockCondition}`}</p>
+                                <p className="text-[10px] text-text-secondary mt-3 leading-snug opacity-90">
+                                  {isUnlocked ? item.earnedPhrase : item.requirements.join(' · ')}
+                                </p>
                               )}
                             </div>
                           </div>
@@ -172,6 +206,8 @@ export default function AvatarPage() {
                   </div>
                 );
               })}
+                </>
+              )}
             </motion.div>
           )}
 
@@ -179,9 +215,9 @@ export default function AvatarPage() {
           {activeTab === 'achievements' && (
             <motion.div key="ach" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} className="space-y-4">
               {ACHIEVEMENTS.map(ach => {
-                const isUnlocked = ach.requirement(profile);
-                const rarityColor = ach.rarity === 'common' ? 'text-gray-400' : ach.rarity === 'rare' ? 'text-neon-blue' : ach.rarity === 'epic' ? 'text-neon-purple' : 'text-amber-500';
-                const borderColor = ach.rarity === 'common' ? 'border-surface-light' : ach.rarity === 'rare' ? 'border-neon-blue/30' : ach.rarity === 'epic' ? 'border-neon-purple/30' : 'border-amber-500/30';
+                const isUnlocked = evalCtx.unlockedAchievements.includes(ach.id) || ach.requirement(evalCtx);
+                const rarityColor = ach.rarity === 'common' ? 'text-gray-400' : ach.rarity === 'rare' ? 'text-neon-blue' : ach.rarity === 'epic' ? 'text-purple-400' : 'text-amber-500';
+                const borderColor = ach.rarity === 'common' ? 'border-surface-light' : ach.rarity === 'rare' ? 'border-neon-blue/30' : ach.rarity === 'epic' ? 'border-purple-500/30' : 'border-amber-500/30';
 
                 return (
                   <div key={ach.id} className={`p-5 rounded-2xl border relative overflow-hidden flex gap-4 items-center ${isUnlocked ? `bg-surface ${borderColor}` : 'bg-surface/30 border-surface-light/30 grayscale opacity-60'}`}>
@@ -199,6 +235,9 @@ export default function AvatarPage() {
                         <span className={`text-[8px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-full border border-current ${rarityColor}`}>{ach.rarity}</span>
                       </div>
                       <p className="text-xs text-text-secondary">{ach.description}</p>
+                      {isUnlocked && (
+                        <p className="text-xs text-text-primary/90 italic mt-1.5">&ldquo;{ach.earnedPhrase}&rdquo;</p>
+                      )}
                     </div>
                   </div>
                 );

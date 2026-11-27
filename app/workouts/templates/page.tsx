@@ -1,41 +1,108 @@
 'use client';
 
-import { useWorkoutStore, WorkoutPlan } from '@/lib/workoutStore';
+import {
+  useWorkoutStore,
+  normalizeWorkoutPlan,
+} from '@/lib/workoutStore';
+import { useAppStore } from '@/lib/store';
+import { getUserEntitlements } from '@/lib/plans';
 import { useNavigate } from 'react-router-dom';
 import { BottomNav } from '@/components/BottomNav';
-import { ArrowLeft, Save, Activity, Upload, Download, Copy, Check, ChevronDown, ChevronUp, Zap } from 'lucide-react';
-
-import { useState, useRef } from 'react';
+import {
+  ArrowLeft,
+  Save,
+  Activity,
+  Upload,
+  Download,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Zap,
+  Search,
+  X,
+  Lock,
+  AlertTriangle,
+} from 'lucide-react';
+import { useState, useRef, useMemo } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import { PREMADE_TEMPLATES } from '@/lib/templates';
 
-const generateId = () => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : Math.random().toString(36).substring(2, 15);
+const generateId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : Math.random().toString(36).substring(2, 15);
 
 export default function TemplatesPage() {
   const navigate = useNavigate();
-  const { setPlan, currentPlan, hasCompletedQuestionnaire, setFreeWorkout } = useWorkoutStore();
+  const {
+    setPlan,
+    currentPlan,
+    setFreeWorkout,
+    userTemplates,
+    addUserTemplate,
+  } = useWorkoutStore();
+  const { profile, showPremiumModal } = useAppStore();
+  const entitlements = getUserEntitlements(profile);
+  const savedExtraCount = userTemplates?.length || 0;
+  const reachedExtraLimit =
+    entitlements.maxExtraWorkoutTemplates !== Infinity &&
+    savedExtraCount >= entitlements.maxExtraWorkoutTemplates;
+
   const [importJson, setImportJson] = useState('');
   const [importError, setImportError] = useState('');
   const [copied, setCopied] = useState(false);
+  const [savedToast, setSavedToast] = useState<string | null>(null);
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showJsonTools, setShowJsonTools] = useState(false);
+  const [pendingApplyTemplate, setPendingApplyTemplate] = useState<any | null>(
+    null
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const categories = Array.from(new Set(PREMADE_TEMPLATES.map(t => t.category).filter(Boolean)));
-  const filteredTemplates = selectedCategory 
-    ? PREMADE_TEMPLATES.filter(t => t.category === selectedCategory) 
-    : PREMADE_TEMPLATES;
+  const categories = useMemo(
+    () =>
+      Array.from(
+        new Set(PREMADE_TEMPLATES.map((t) => t.category).filter(Boolean))
+      ),
+    []
+  );
 
-  const startFreeWorkoutFromTemplate = (day: any, templateName: string) => {
+  const filteredTemplates = useMemo(() => {
+    let list = selectedCategory
+      ? PREMADE_TEMPLATES.filter((t) => t.category === selectedCategory)
+      : PREMADE_TEMPLATES;
+
+    if (searchQuery.trim()) {
+      const q = searchQuery
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+      list = list.filter((tpl) => {
+        const hay = `${tpl.phaseName || ''} ${tpl.subcategory || ''} ${tpl.planPromptDescription || ''} ${tpl.level || ''}`
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return hay.includes(q);
+      });
+    }
+    return list;
+  }, [selectedCategory, searchQuery]);
+
+  const startFreeWorkoutFromTemplate = (day: any) => {
     const freeDay = {
       ...day,
       dayName: `Livre: ${day.focus}`,
       focus: day.focus || 'Treino Livre',
+      isRest: false,
       exercises: (day.exercises || []).map((ex: any) => ({
         ...ex,
         sets: ex.sets || 3,
         reps: ex.reps || '10-12',
         restSeconds: ex.restSeconds || 60,
-      }))
+      })),
     };
     setFreeWorkout(freeDay);
     navigate('/workouts/active?free=true');
@@ -43,25 +110,62 @@ export default function TemplatesPage() {
 
   const applyTemplate = (template: any) => {
     const newId = generateId();
-    const newPlan = {
+    const normalizedPlan = normalizeWorkoutPlan({
       ...template,
-      phaseId: newId,
       id: newId,
-      generatedAt: new Date().toISOString()
-    };
-    setPlan(newPlan);
+      phaseId: newId,
+      programName: template.programName || template.phaseName || 'Programa Evolux',
+      generatedAt: new Date().toISOString(),
+    });
+    setPlan(normalizedPlan);
     navigate('/workouts');
+  };
+
+  const handleRequestApplyTemplate = (template: any) => {
+    if (currentPlan) {
+      setPendingApplyTemplate(template);
+    } else {
+      applyTemplate(template);
+    }
+  };
+
+  const handleSaveAsExtra = (tpl: any) => {
+    if (reachedExtraLimit) {
+      showPremiumModal(
+        `O Plano Base permite salvar ${entitlements.maxExtraWorkoutTemplates} treino extra. Assine o Evolux Orbit (R$ 9/ano) para biblioteca ilimitada.`
+      );
+      return;
+    }
+
+    const newId = generateId();
+    const extraPlan = normalizeWorkoutPlan({
+      ...tpl,
+      id: newId,
+      phaseId: newId,
+      programName: tpl.programName || tpl.phaseName,
+      generatedAt: new Date().toISOString(),
+    });
+    addUserTemplate(extraPlan);
+    setSavedToast(`"${tpl.phaseName}" salvo nos Treinos Extras.`);
+    setTimeout(() => setSavedToast(null), 3500);
   };
 
   const handleImport = () => {
     try {
       const parsed = JSON.parse(importJson);
-      if (!parsed.schedule || !Array.isArray(parsed.schedule)) {
-        throw new Error("JSON inválido (Falta 'schedule' ou formato incorreto).");
+      const candidatePlan =
+        parsed.type === 'workout_plan' && parsed.plan
+          ? parsed.plan
+          : parsed.currentPlan
+            ? parsed.currentPlan
+            : parsed;
+
+      if (!candidatePlan?.schedule || !Array.isArray(candidatePlan.schedule)) {
+        throw new Error("JSON inválido (falta 'schedule' ou formato incorreto).");
       }
-      applyTemplate(parsed);
+      applyTemplate(candidatePlan);
     } catch (e: any) {
-      setImportError(e.message);
+      setImportError(e.message || 'Erro ao interpretar JSON.');
     }
   };
 
@@ -74,9 +178,12 @@ export default function TemplatesPage() {
         const text = event.target?.result as string;
         setImportJson(text);
         const parsed = JSON.parse(text);
-        if (!parsed.schedule) throw new Error();
-      } catch (err) {
-        setImportError("Arquivo não contém um treino JSON válido.");
+        const candidate =
+          parsed.plan || parsed.currentPlan || parsed;
+        if (!candidate?.schedule) throw new Error();
+        setImportError('');
+      } catch {
+        setImportError('O arquivo não contém um treino JSON válido.');
       }
     };
     reader.readAsText(file);
@@ -85,12 +192,12 @@ export default function TemplatesPage() {
   const handleExport = () => {
     if (!currentPlan) return;
     const jsonStr = JSON.stringify(currentPlan, null, 2);
-    // Copy to clipboard
-    navigator.clipboard.writeText(jsonStr);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(jsonStr).catch(() => {});
+    }
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
 
-    // Download file
     const blob = new Blob([jsonStr], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -101,222 +208,397 @@ export default function TemplatesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-32 overflow-x-hidden text-text-primary font-sans">
-      <header className="p-5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 flex justify-between items-center border-b border-surface-light pt-12">
-        <div className="flex items-center gap-4">
-          <button onClick={() => navigate(-1)} className="w-12 h-12 flex items-center justify-center bg-text-primary/5 border border-surface-light rounded-full text-text-secondary hover:text-text-primary transition-all active:scale-95">
-            <ArrowLeft size={20} />
-          </button>
-          <div>
-            <h1 className="text-2xl font-black text-text-primary tracking-wide">Templates</h1>
-            <p className="text-[11px] font-black text-neon-blue uppercase tracking-widest mt-0.5">Sistemas de Treino</p>
+    <div className="min-h-screen bg-background pb-28 overflow-x-hidden text-text-primary font-sans">
+      <header className="px-4 py-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
+        <div className="max-w-4xl mx-auto flex justify-between items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              aria-label="Voltar"
+              className="w-11 h-11 flex items-center justify-center bg-surface border border-surface-light rounded-xl text-text-secondary hover:text-text-primary transition-colors cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-lg font-bold text-text-primary leading-tight truncate">
+                Templates de Treino
+              </h1>
+              <p className="text-xs text-neon-blue font-medium truncate">
+                Protocolos prontos e backup
+              </p>
+            </div>
           </div>
+
+          {entitlements.maxExtraWorkoutTemplates !== Infinity && (
+            <span className="text-[11px] font-mono tabular-nums text-text-secondary bg-surface border border-surface-light px-2.5 py-1.5 rounded-lg shrink-0">
+              Extras: {savedExtraCount}/{entitlements.maxExtraWorkoutTemplates}
+            </span>
+          )}
         </div>
       </header>
 
-      <main className="p-5 max-w-3xl mx-auto relative z-10 space-y-12 mt-4">
-         <section className="relative z-10">
-            <h2 className="text-[11px] font-black tracking-widest uppercase text-text-secondary flex items-center gap-2 mb-4">
-              <Zap size={16} className="text-neon-blue" /> Protocolos Homologados
-            </h2>
-            
-            {categories.length > 0 && (
-              <div className="flex gap-2 overflow-x-auto pb-4 mb-2 no-scrollbar">
-                <button
-                  onClick={() => { setSelectedCategory(null); setExpandedIndex(null); }}
-                  className={`px-4 py-2 rounded-full border text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all ${!selectedCategory ? 'bg-neon-blue text-black border-neon-blue' : 'bg-surface border-surface-light text-text-secondary hover:border-text-primary/30'}`}
-                >
-                  Todos
-                </button>
-                {categories.map(cat => (
-                  <button
-                    key={cat as string}
-                    onClick={() => { setSelectedCategory(cat as string); setExpandedIndex(null); }}
-                    className={`px-4 py-2 rounded-full border text-[10px] font-black uppercase tracking-widest whitespace-nowrap transition-all ${selectedCategory === cat ? 'bg-neon-blue text-black border-neon-blue' : 'bg-surface border-surface-light text-text-secondary hover:border-text-primary/30'}`}
-                  >
-                    {cat as string}
-                  </button>
-                ))}
-              </div>
-            )}
+      <main className="p-4 max-w-4xl mx-auto space-y-6">
+        {savedToast && (
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-2">
+            <Check size={15} />
+            <span>{savedToast}</span>
+          </div>
+        )}
 
-             <div className="space-y-4">
-              {filteredTemplates.map((tpl, idx) => {
-                 const originalIndex = PREMADE_TEMPLATES.indexOf(tpl);
-                 const isExpanded = expandedIndex === originalIndex;
-                 return (
-                 <div key={tpl.id || originalIndex} className={`bg-surface transition-all duration-300 rounded-2xl overflow-hidden border ${isExpanded ? 'border-neon-blue/50 shadow-lg shadow-neon-blue/10' : 'border-surface-light hover:border-text-primary/20'}`}>
-                    <div 
-                      className="flex justify-between items-center cursor-pointer p-4 sm:p-5"
-                      onClick={() => setExpandedIndex(isExpanded ? null : originalIndex)}
-                    >
-                      <div className="pr-4">
-                        <span className="text-[9px] font-black uppercase tracking-widest text-neon-blue mb-2 block">{tpl.category || 'Template'} {tpl.subcategory ? `• ${tpl.subcategory}` : ''}</span>
-                        <h3 className={`text-xl font-black mb-2 leading-tight transition-colors ${isExpanded ? 'text-neon-blue' : 'text-text-primary'}`}>{tpl.phaseName}</h3>
-                        <p className={`text-sm text-text-secondary font-medium transition-all ${isExpanded ? '' : 'line-clamp-2'}`}>{tpl.planPromptDescription}</p>
-                        
-                        <div className="flex gap-2 mt-4 flex-wrap">
-                          {tpl.level && <span className="px-3 py-1 rounded-full bg-text-primary/5 text-[9px] font-black uppercase tracking-widest text-text-secondary border border-surface-light">{tpl.level}</span>}
-                          {tpl.daysPerWeek && <span className="px-3 py-1 rounded-full bg-text-primary/5 text-[9px] font-black uppercase tracking-widest text-text-secondary border border-surface-light">{tpl.daysPerWeek} Dias/Sem</span>}
-                          {tpl.durationWeeks && <span className="px-3 py-1 rounded-full bg-text-primary/5 text-[9px] font-black uppercase tracking-widest text-text-secondary border border-surface-light">{tpl.durationWeeks} Semanas</span>}
+        {/* Protocolos Prontos */}
+        <section className="space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <h2 className="text-xs font-semibold text-text-secondary flex items-center gap-1.5">
+              <Zap size={14} className="text-neon-blue" /> Protocolos prontos ({filteredTemplates.length})
+            </h2>
+
+            <div className="relative sm:w-64">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary w-3.5 h-3.5" />
+              <input
+                type="text"
+                placeholder="Buscar protocolo..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full h-10 bg-surface border border-surface-light rounded-xl pl-9 pr-8 text-xs text-text-primary outline-none focus:border-neon-blue"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Limpar busca"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-text-secondary hover:text-text-primary cursor-pointer"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {categories.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-1 hide-scrollbar">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedCategory(null);
+                  setExpandedIndex(null);
+                }}
+                className={`h-10 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                  !selectedCategory
+                    ? 'bg-neon-blue text-black font-bold'
+                    : 'bg-surface border border-surface-light text-text-secondary hover:text-text-primary'
+                }`}
+              >
+                Todos
+              </button>
+              {categories.map((cat) => (
+                <button
+                  key={cat as string}
+                  type="button"
+                  onClick={() => {
+                    setSelectedCategory(cat as string);
+                    setExpandedIndex(null);
+                  }}
+                  className={`h-10 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                    selectedCategory === cat
+                      ? 'bg-neon-blue text-black font-bold'
+                      : 'bg-surface border border-surface-light text-text-secondary hover:text-text-primary'
+                  }`}
+                >
+                  {cat as string}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {filteredTemplates.map((tpl, idx) => {
+              const originalIndex = PREMADE_TEMPLATES.indexOf(tpl);
+              const isExpanded = expandedIndex === originalIndex;
+              return (
+                <div
+                  key={tpl.id || originalIndex}
+                  className={`bg-surface rounded-2xl overflow-hidden border transition-colors ${
+                    isExpanded
+                      ? 'border-neon-blue/50'
+                      : 'border-surface-light hover:border-text-primary/20'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setExpandedIndex(isExpanded ? null : originalIndex)
+                    }
+                    className="w-full flex justify-between items-start gap-3 p-4 text-left cursor-pointer"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="text-[11px] font-semibold text-neon-blue block">
+                        {tpl.category || 'Template'}
+                        {tpl.subcategory ? ` · ${tpl.subcategory}` : ''}
+                      </span>
+                      <h3 className="text-base font-bold text-text-primary mt-0.5 leading-snug">
+                        {tpl.phaseName}
+                      </h3>
+                      <p
+                        className={`text-xs text-text-secondary mt-1 ${
+                          isExpanded ? '' : 'line-clamp-2'
+                        }`}
+                      >
+                        {tpl.planPromptDescription}
+                      </p>
+
+                      <p className="text-[11px] font-mono tabular-nums text-text-secondary mt-2">
+                        {[
+                          tpl.level,
+                          tpl.daysPerWeek ? `${tpl.daysPerWeek} dias/sem` : null,
+                          tpl.durationWeeks ? `${tpl.durationWeeks} sem` : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </p>
+                    </div>
+                    <div className="w-10 h-10 rounded-xl bg-background border border-surface-light flex items-center justify-center text-text-secondary shrink-0">
+                      {isExpanded ? (
+                        <ChevronUp size={16} />
+                      ) : (
+                        <ChevronDown size={16} />
+                      )}
+                    </div>
+                  </button>
+
+                  {isExpanded && (
+                    <div className="px-4 pb-4 pt-2 border-t border-surface-light space-y-4">
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-semibold text-text-secondary">
+                          Cronograma semanal
+                        </h4>
+                        <div className="space-y-2">
+                          {tpl.schedule.map((day: any, j: number) => (
+                            <div
+                              key={j}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-xl bg-background border border-surface-light gap-3"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-bold text-text-primary text-xs">
+                                    {(day.dayName || `Dia ${j + 1}`).split('-')[0]}
+                                  </span>
+                                  <span className="text-text-secondary">·</span>
+                                  <span
+                                    className={`text-xs font-medium truncate ${
+                                      day.isRest
+                                        ? 'text-text-secondary'
+                                        : 'text-neon-blue'
+                                    }`}
+                                  >
+                                    {day.focus}
+                                  </span>
+                                </div>
+                                {!day.isRest && day.exercises && (
+                                  <p className="text-[11px] text-text-secondary mt-1 truncate">
+                                    {day.exercises
+                                      .slice(0, 3)
+                                      .map((ex: any) => `${ex.sets}x ${ex.name}`)
+                                      .join(' · ')}
+                                    {day.exercises.length > 3
+                                      ? ` +${day.exercises.length - 3}`
+                                      : ''}
+                                  </p>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className="text-[11px] font-mono tabular-nums text-text-secondary">
+                                  {day.exercises?.length || 0} exs
+                                </span>
+                                {!day.isRest && (
+                                  <button
+                                    type="button"
+                                    onClick={() => startFreeWorkoutFromTemplate(day)}
+                                    className="h-10 px-3.5 bg-surface border border-surface-light hover:border-neon-blue text-text-primary hover:text-neon-blue rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <Activity size={13} /> Testar
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       </div>
-                      <div className={`p-3 rounded-full border shrink-0 transition-all ${isExpanded ? 'bg-neon-blue/10 border-neon-blue/30 text-neon-blue' : 'bg-text-primary/5 border-surface-light text-text-secondary group-hover:border-text-primary/20'}`}>
-                        {isExpanded ? <ChevronUp size={20} /> : <ChevronDown size={20} />}
+
+                      <div className="flex flex-col sm:flex-row gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveAsExtra(tpl)}
+                          className="flex-1 h-11 rounded-xl bg-background border border-surface-light hover:border-neon-blue/40 text-text-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Save size={15} />
+                          <span>Salvar no Extra</span>
+                          {reachedExtraLimit && <Lock size={12} className="opacity-75" />}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRequestApplyTemplate(tpl)}
+                          className="flex-[1.5] h-11 rounded-xl bg-neon-blue text-black font-bold text-xs flex items-center justify-center gap-1.5 hover:brightness-110 transition-all cursor-pointer"
+                        >
+                          <Check size={15} /> Aplicar Template
+                        </button>
                       </div>
                     </div>
-                    
-                    {isExpanded && (
-                      <div className="p-4 sm:p-5 pt-0 space-y-4">
-                        <div className="space-y-4">
-                          <h4 className="text-[9px] font-black uppercase text-text-secondary tracking-widest">Cronograma Semanal</h4>
-                          <div className="grid gap-3">
-                            {tpl.schedule.map((day: any, j: number) => (
-                              <div key={j} className="flex flex-col sm:flex-row sm:items-center justify-between p-4 rounded-2xl bg-background border border-surface-light relative overflow-hidden group gap-4">
-                                <div className="absolute left-0 top-0 bottom-0 w-1.5 bg-text-primary/5 group-hover:bg-neon-blue/50 transition-colors" />
-                                <div className="pl-3">
-                                  <span className="font-black text-text-primary block text-sm">{day.dayName.split('-')[0]}</span>
-                                  <span className={`text-[11px] font-black uppercase tracking-widest ${day.isRest ? 'text-neon-purple' : 'text-text-secondary'}`}>{day.focus}</span>
-                                  
-                                  {/* EXERCISE LIST (More Complete Display) */}
-                                  {!day.isRest && day.exercises && (
-                                    <div className="mt-3 flex flex-wrap gap-1.5">
-                                      {day.exercises.slice(0, 4).map((ex: any, idx: number) => (
-                                        <span key={idx} className="text-[10px] bg-text-primary/5 border border-surface-light text-text-secondary px-2 py-1 rounded-md line-clamp-1 max-w-[120px]" title={ex.name}>
-                                          {ex.sets}x {ex.name}
-                                        </span>
-                                      ))}
-                                      {day.exercises.length > 4 && (
-                                        <span className="text-[10px] bg-text-primary/5 border border-surface-light text-text-secondary px-2 py-1 rounded-md">
-                                          +{day.exercises.length - 4} exs
-                                        </span>
-                                      )}
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="flex flex-col items-end gap-3 pl-3 sm:pl-0 mt-3 sm:mt-0">
-                                  <span className="text-[10px] font-bold text-text-secondary uppercase tracking-widest bg-surface px-3 py-1.5 rounded-lg border border-surface-light">{day.exercises?.length || 0} exs</span>
-                                  {!day.isRest && (
-                                    <button
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        startFreeWorkoutFromTemplate(day, tpl.phaseName);
-                                      }}
-                                      className="py-1.5 px-4 bg-text-primary/10 hover:bg-text-primary text-text-primary hover:text-black rounded-lg text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-1.5 shrink-0"
-                                      title="Iniciar como Treino Livre"
-                                    >
-                                      <Activity size={12} /> Testar
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="flex flex-col sm:flex-row gap-3">
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const newId = generateId();
-                              const extraPlan = {
-                                ...tpl,
-                                phaseId: newId,
-                                id: newId,
-                                generatedAt: new Date().toISOString()
-                              };
-                              useWorkoutStore.getState().addUserTemplate(extraPlan as unknown as WorkoutPlan);
-                              alert('Treino salvo nos Treinos Extras!');
-                            }}
-                            className="flex-1 py-3 rounded-[20px] bg-surface border border-surface-light text-text-primary font-black text-xs tracking-widest uppercase flex items-center justify-center gap-2 hover:bg-text-primary/5 transition-all shadow-lg active:scale-95"
-                          >
-                            <Save size={16}/> Salvar no Extra
-                          </button>
-                          <button 
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              applyTemplate(tpl);
-                            }}
-                            className="flex-[2] py-3 rounded-[20px] bg-neon-blue text-black font-black text-xs tracking-widest uppercase flex items-center justify-center gap-2 hover:brightness-110 transition-all shadow-lg active:scale-95"
-                          >
-                            <Check size={16}/> Aplicar Template
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                 </div>
-                 );
-              })}
-            </div>
-         </section>
+                  )}
+                </div>
+              );
+            })}
 
-         <section className="border-t border-surface-light pt-10">
-            <h2 className="text-[11px] font-black tracking-widest uppercase text-emerald-500 mb-4 flex items-center gap-2">
-              <Download size={16} /> Exportar Treino
-            </h2>
-            {currentPlan ? (
-              <div className="bg-surface border border-surface-light p-4 sm:p-5 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
-                 <div className="text-center sm:text-left">
-                   <p className="font-black text-text-primary text-lg">{currentPlan.phaseName || currentPlan.programName || 'Treino Personalizado'}</p>
-                   <p className="text-xs text-text-secondary font-medium mt-1">Gere um backup completo</p>
-                 </div>
-                 <button 
-                   onClick={handleExport}
-                   className="w-full sm:w-auto px-4 py-3 bg-background border border-surface-light rounded-[20px] text-text-primary hover:border-neon-blue hover:text-neon-blue transition-all font-black uppercase tracking-widest text-[11px] flex gap-2 items-center justify-center shadow-inner"
-                 >
-                   {copied ? <Check size={16} className="text-emerald-500" /> : <Download size={16} />} Salvar JSON
-                 </button>
-              </div>
-            ) : (
-              <div className="text-[10px] font-black uppercase tracking-widest text-text-secondary bg-surface p-5 rounded-2xl border border-surface-light border-dashed text-center">
-                Você não possui um treino ativo para exportar.
+            {filteredTemplates.length === 0 && (
+              <div className="py-10 px-4 bg-surface border border-dashed border-surface-light rounded-2xl text-center text-xs text-text-secondary">
+                Nenhum template encontrado para essa busca.
               </div>
             )}
-         </section>
+          </div>
+        </section>
 
-         <section className="border-t border-surface-light pt-10 pb-10">
-            <h2 className="text-[11px] font-black tracking-widest uppercase text-amber-500 mb-4 flex items-center gap-2">
-              <Upload size={16} /> Importar Treino (JSON)
-            </h2>
-            <div className="bg-surface border border-surface-light p-4 sm:p-5 rounded-2xl space-y-4 shadow-lg">
-              <input 
-                 type="file" 
-                 accept=".json"
-                 className="hidden"
-                 ref={fileInputRef}
-                 onChange={handleFileUpload}
-              />
-              <button 
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full border-2 border-dashed border-surface-light text-text-secondary py-10 rounded-[24px] hover:border-amber-500/50 hover:bg-amber-500/5 hover:text-amber-500 transition-all text-sm font-black tracking-wider flex flex-col items-center gap-3"
-              >
-                 <Upload size={28} /> Escolher Arquivo .json
-              </button>
-              
-              <div className="flex items-center gap-4 py-2 opacity-50">
-                 <div className="h-px bg-text-primary/10 flex-1" />
-                 <span className="text-[9px] font-black text-text-secondary uppercase tracking-widest">Opção Manual</span>
-                 <div className="h-px bg-text-primary/10 flex-1" />
-              </div>
-
-              <textarea 
-                value={importJson}
-                onChange={e => { setImportJson(e.target.value); setImportError(''); }}
-                className="w-full bg-background border border-surface-light rounded-[20px] p-5 text-text-primary focus:border-amber-500 outline-none text-xs font-mono font-medium h-40 resize-none shadow-inner"
-                placeholder="Cole o código JSON do treino aqui..."
-              />
-              {importError && (
-                <p className="text-[10px] font-black text-red-400 uppercase tracking-widest bg-red-500/10 p-3 rounded-lg border border-red-500/20">{importError}</p>
-              )}
-              <button 
-                onClick={handleImport}
-                disabled={!importJson.trim()}
-                className="w-full bg-amber-500 text-black py-3 rounded-[20px] font-black text-sm uppercase tracking-widest disabled:opacity-30 transition-all active:scale-95"
-              >
-                Importar e Aplicar
-              </button>
+        {/* Exportar e Importar JSON (Compacto e Recolhível) */}
+        <section className="border-t border-surface-light pt-5">
+          <button
+            type="button"
+            onClick={() => setShowJsonTools((prev) => !prev)}
+            className="w-full h-12 px-4 bg-surface border border-surface-light rounded-2xl flex items-center justify-between text-left hover:border-neon-blue/40 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2.5">
+              <Upload size={16} className="text-neon-blue" />
+              <span className="text-sm font-bold text-text-primary">
+                Importar ou Exportar Backup JSON
+              </span>
             </div>
-         </section>
+            {showJsonTools ? (
+              <ChevronUp size={16} className="text-text-secondary" />
+            ) : (
+              <ChevronDown size={16} className="text-text-secondary" />
+            )}
+          </button>
+
+          {showJsonTools && (
+            <div className="mt-3 space-y-4">
+              {currentPlan && (
+                <div className="bg-surface border border-surface-light p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-text-primary text-sm">
+                      {currentPlan.phaseName ||
+                        currentPlan.programName ||
+                        'Treino Personalizado'}
+                    </p>
+                    <p className="text-xs text-text-secondary">
+                      Exportar plano atual em JSON
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleExport}
+                    className="h-11 px-4 bg-background border border-surface-light rounded-xl text-text-primary hover:border-neon-blue hover:text-neon-blue transition-colors font-semibold text-xs flex gap-2 items-center justify-center cursor-pointer"
+                  >
+                    {copied ? (
+                      <Check size={15} className="text-emerald-400" />
+                    ) : (
+                      <Download size={15} />
+                    )}
+                    <span>{copied ? 'Copiado & Baixado' : 'Exportar JSON'}</span>
+                  </button>
+                </div>
+              )}
+
+              <div className="bg-surface border border-surface-light p-4 rounded-2xl space-y-3">
+                <input
+                  type="file"
+                  accept=".json"
+                  className="hidden"
+                  ref={fileInputRef}
+                  onChange={handleFileUpload}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full h-14 border border-dashed border-surface-light text-text-secondary rounded-xl hover:border-neon-blue/50 hover:text-neon-blue transition-colors text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Upload size={16} /> Selecionar arquivo .json
+                </button>
+
+                <textarea
+                  value={importJson}
+                  onChange={(e) => {
+                    setImportJson(e.target.value);
+                    setImportError('');
+                  }}
+                  className="w-full bg-background border border-surface-light rounded-xl p-3 text-text-primary focus:border-neon-blue outline-none text-xs font-mono h-32 resize-none"
+                  placeholder="Ou cole aqui o JSON do treino..."
+                />
+                {importError && (
+                  <p className="text-xs font-medium text-red-400 bg-red-500/10 p-2.5 rounded-lg border border-red-500/20">
+                    {importError}
+                  </p>
+                )}
+                <button
+                  type="button"
+                  onClick={handleImport}
+                  disabled={!importJson.trim()}
+                  className="w-full h-11 bg-neon-blue text-black rounded-xl font-bold text-xs disabled:opacity-40 transition-all cursor-pointer"
+                >
+                  Importar e Aplicar
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
       </main>
+
+      {/* Confirm Overwrite Modal */}
+      <AnimatePresence>
+        {pendingApplyTemplate && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-50 bg-background/85 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.96, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.96, opacity: 0 }}
+              className="bg-surface border border-surface-light rounded-2xl p-5 max-w-sm w-full space-y-4"
+            >
+              <div className="flex items-center gap-2.5 text-neon-blue">
+                <AlertTriangle size={20} />
+                <h3 className="text-base font-bold text-text-primary">
+                  Substituir Plano Atual?
+                </h3>
+              </div>
+              <p className="text-xs text-text-secondary leading-relaxed">
+                O template <strong className="text-text-primary">{pendingApplyTemplate.phaseName}</strong> passará a ser sua ficha semanal principal. Seu histórico concluído continuará intacto.
+              </p>
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setPendingApplyTemplate(null)}
+                  className="flex-1 h-11 rounded-xl bg-background border border-surface-light text-text-primary text-xs font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const tpl = pendingApplyTemplate;
+                    setPendingApplyTemplate(null);
+                    applyTemplate(tpl);
+                  }}
+                  className="flex-1 h-11 rounded-xl bg-neon-blue text-black text-xs font-bold cursor-pointer"
+                >
+                  Aplicar Plano
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <BottomNav />
     </div>

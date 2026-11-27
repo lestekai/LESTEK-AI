@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "motion/react";
@@ -13,17 +13,14 @@ import {
   Plus,
   Trash2,
   CheckCircle2,
-  Flame,
-  PlaySquare,
+  Play,
   Search,
   Replace,
   Save,
   X,
   ArrowUp,
   ArrowDown,
-  Sparkles,
-  Check,
-  RotateCcw,
+  ArrowUpRight,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,6 +29,7 @@ import {
   WorkoutDayPlan,
   WorkoutLog,
   ExerciseSetConfig,
+  normalizeWorkoutPlan,
 } from "@/lib/workoutStore";
 import {
   searchExercises,
@@ -65,6 +63,12 @@ const monthNames = [
   "Dezembro",
 ];
 
+let calendarUidCounter = 0;
+function nextCalendarUid(prefix: string): string {
+  calendarUidCounter += 1;
+  return `${prefix}-${calendarUidCounter}`;
+}
+
 export function formatDateKey(date: Date): string {
   const pad = (n: number) => n.toString().padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
@@ -92,8 +96,8 @@ const CalendarDay: React.FC<CalendarDayProps> = ({
 }) => {
   if (isHeader) {
     return (
-      <div className="col-span-1 row-span-1 flex h-8 w-full items-center justify-center">
-        <span className="font-mono text-[10px] font-black tracking-wider text-text-secondary uppercase">
+      <div className="col-span-1 row-span-1 flex h-7 w-full items-center justify-center">
+        <span className="font-mono text-[10px] font-semibold tracking-wider text-text-secondary">
           {day}
         </span>
       </div>
@@ -101,46 +105,45 @@ const CalendarDay: React.FC<CalendarDayProps> = ({
   }
 
   let dayStyle =
-    "bg-background/40 text-text-secondary hover:bg-surface-light hover:text-text-primary border border-transparent";
+    "bg-background/60 text-text-secondary hover:bg-surface-light hover:text-text-primary border border-transparent";
 
   if (isSelected) {
     dayStyle =
-      "bg-neon-blue text-black font-black shadow-[0_0_20px_rgba(0,210,255,0.45)] border border-neon-blue scale-105 z-10";
+      "bg-neon-blue text-black font-bold border border-neon-blue";
   } else if (hasCompletedLog) {
     dayStyle =
-      "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-black hover:bg-emerald-500/30";
+      "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/45 font-semibold hover:bg-emerald-500/30";
   } else if (hasPlannedActivity) {
     dayStyle =
-      "bg-neon-blue/12 text-neon-blue border border-neon-blue/30 font-bold hover:bg-neon-blue/20";
+      "bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/45 font-medium hover:bg-amber-500/30";
   }
 
   if (isToday && !isSelected) {
-    dayStyle += " ring-2 ring-neon-purple/80";
+    dayStyle += " ring-2 ring-neon-blue";
   }
 
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`col-span-1 row-span-1 relative flex h-10 sm:h-11 w-full flex-col items-center justify-center rounded-xl transition-all duration-150 cursor-pointer active:scale-95 ${dayStyle}`}
+      className={`col-span-1 row-span-1 relative flex h-11 w-full flex-col items-center justify-center rounded-xl transition-colors duration-150 cursor-pointer active:scale-95 ${dayStyle}`}
     >
       <span className="text-xs sm:text-sm font-mono tabular-nums leading-none">
         {day}
       </span>
 
-      {/* Activity Marker Dots */}
       <div className="mt-1 flex items-center gap-0.5 h-1.5">
         {hasCompletedLog && (
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              isSelected ? "bg-black" : "bg-emerald-400 shadow-[0_0_6px_#34d399]"
+              isSelected ? "bg-black" : "bg-emerald-500"
             }`}
           />
         )}
         {!hasCompletedLog && hasPlannedActivity && (
           <span
             className={`h-1.5 w-1.5 rounded-full ${
-              isSelected ? "bg-black/70" : "bg-neon-blue"
+              isSelected ? "bg-black/80" : "bg-amber-500"
             }`}
           />
         )}
@@ -202,40 +205,48 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
     setSelectedDate(now);
   };
 
-  // Map a JS Date to the plan schedule index (Monday = 0 ... Sunday = 6)
   const getPlanDayIndex = (date: Date): number => {
     const jsDay = date.getDay();
     return jsDay === 0 ? 6 : jsDay - 1;
   };
 
-  // Find workout log for a specific Date
-  const getLogForDate = (date: Date): WorkoutLog | undefined => {
-    const targetKey = formatDateKey(date);
-    return workoutHistory.find((log) => {
-      if (!log.date) return false;
-      const d = new Date(log.date);
-      return formatDateKey(d) === targetKey;
-    });
-  };
+  const getLogForDate = useCallback(
+    (date: Date): WorkoutLog | undefined => {
+      const targetKey = formatDateKey(date);
+      return workoutHistory.find((log) => {
+        if (!log.date) return false;
+        const d = new Date(log.date);
+        return formatDateKey(d) === targetKey;
+      });
+    },
+    [workoutHistory]
+  );
 
-  // Find planned workout for a specific Date (checking dateOverrides first, then weekly schedule)
-  const getPlannedDayForDate = (date: Date): WorkoutDayPlan | undefined => {
-    if (!currentPlan) return undefined;
-    const key = formatDateKey(date);
-    if (currentPlan.dateOverrides && currentPlan.dateOverrides[key]) {
-      return currentPlan.dateOverrides[key];
-    }
-    const schedule = currentPlan.schedule || [];
-    if (schedule.length === 0) return undefined;
-    const idx = getPlanDayIndex(date);
-    return schedule[idx] || schedule[0];
-  };
+  const getPlannedDayForDate = useCallback(
+    (date: Date): WorkoutDayPlan | undefined => {
+      if (!currentPlan) return undefined;
+      const key = formatDateKey(date);
+      if (currentPlan.dateOverrides && currentPlan.dateOverrides[key]) {
+        return currentPlan.dateOverrides[key];
+      }
+      const schedule = currentPlan.schedule || [];
+      if (schedule.length === 0) return undefined;
+      const idx = getPlanDayIndex(date);
+      if (schedule[idx]) return schedule[idx];
+      return {
+        dayName: fullDayNames[date.getDay()],
+        focus: "Descanso",
+        isRest: true,
+        exercises: [],
+        intensity: "Leve",
+      };
+    },
+    [currentPlan]
+  );
 
-  // Monthly statistics
   const monthStats = useMemo(() => {
     let completedCount = 0;
     let activeScheduledDays = 0;
-    let totalMonthVolume = 0;
 
     for (let d = 1; d <= daysInMonth; d++) {
       const dateObj = new Date(viewYear, viewMonth, d);
@@ -244,27 +255,25 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
 
       if (log) {
         completedCount++;
-        totalMonthVolume += log.totalVolume || 0;
       }
       if (planned && !planned.isRest && (planned.exercises?.length || 0) > 0) {
         activeScheduledDays++;
       }
     }
 
-    return { completedCount, activeScheduledDays, totalMonthVolume };
-  }, [viewYear, viewMonth, daysInMonth, workoutHistory, currentPlan]);
+    return { completedCount, activeScheduledDays };
+  }, [viewYear, viewMonth, daysInMonth, getLogForDate, getPlannedDayForDate]);
 
   const selectedLog = useMemo(
     () => getLogForDate(selectedDate),
-    [selectedDate, workoutHistory]
+    [selectedDate, getLogForDate]
   );
   const selectedPlanDay = useMemo(
     () => getPlannedDayForDate(selectedDate),
-    [selectedDate, currentPlan]
+    [selectedDate, getPlannedDayForDate]
   );
   const selectedPlanIndex = getPlanDayIndex(selectedDate);
 
-  // Build preview list of exercises with weights & reps for the selected date
   const selectedDayExercisesPreview = useMemo(() => {
     if (selectedLog && selectedLog.exerciseLogs && selectedLog.exerciseLogs.length > 0) {
       return selectedLog.exerciseLogs.map((exLog) => {
@@ -281,7 +290,7 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
           id: exLog.exerciseId,
           name: exLog.exerciseName,
           setsCount: validSets.length || 3,
-          repsDisplay: `${ repsSummary } reps`,
+          repsDisplay: `${repsSummary}`,
           weightDisplay: `${maxWeight} kg`,
           isFromLog: true,
         };
@@ -307,7 +316,7 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
           id: ex.id,
           name: ex.name,
           setsCount: ex.sets || 3,
-          repsDisplay: `${ex.reps || "10-12"} reps`,
+          repsDisplay: `${ex.reps || "10-12"}`,
           weightDisplay: `${configuredWeight} kg`,
           isFromLog: false,
         };
@@ -327,7 +336,7 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
         .map((_, i) => (
           <div
             key={`empty-start-${i}`}
-            className="col-span-1 row-span-1 h-10 sm:h-11 w-full"
+            className="col-span-1 row-span-1 h-11 w-full"
           />
         )),
       ...Array(daysInMonth)
@@ -364,15 +373,14 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
 
   return (
     <>
-      <BentoCard height="h-auto" className={className} showHoverGradient>
-        {/* Save Feedback Toast */}
+      <BentoCard height="h-auto" className={className} showHoverGradient={false}>
         <AnimatePresence>
           {saveToast && (
             <motion.div
-              initial={{ opacity: 0, y: -10 }}
+              initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              className="mb-4 rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-3.5 py-2.5 flex items-center justify-between text-xs font-bold text-emerald-400"
+              exit={{ opacity: 0, y: -8 }}
+              className="mb-4 rounded-xl bg-emerald-500/15 border border-emerald-500/30 px-3.5 py-2.5 flex items-center justify-between text-xs font-semibold text-emerald-400"
             >
               <div className="flex items-center gap-2">
                 <CheckCircle2 size={15} />
@@ -381,7 +389,7 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
               <button
                 type="button"
                 onClick={() => setSaveToast(null)}
-                className="text-emerald-400/70 hover:text-emerald-300"
+                className="text-emerald-400/70 hover:text-emerald-300 cursor-pointer"
               >
                 <X size={14} />
               </button>
@@ -389,142 +397,81 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
           )}
         </AnimatePresence>
 
-        <div className="grid h-full gap-4">
-          {/* Top Header & Quick Actions */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-4">
+          {/* Header & Month Controls */}
+          <div className="flex items-center justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2 text-xs font-bold text-neon-blue mb-1">
-                <CalendarIcon size={14} />
-                <span>Agenda & Controle de Cargas</span>
+              <div className="flex items-center gap-2 text-xs text-text-secondary">
+                <CalendarIcon size={14} className="text-neon-blue" />
+                <span className="font-semibold text-text-primary font-display text-sm sm:text-base">
+                  {monthNames[viewMonth]}{" "}
+                  <span className="text-neon-blue font-mono tabular-nums">
+                    {viewYear}
+                  </span>
+                </span>
                 <span aria-hidden="true">·</span>
-                <span className="text-text-secondary font-mono tabular-nums">
-                  {monthStats.completedCount} concluídos no mês
+                <span className="font-mono tabular-nums text-[11px]">
+                  {monthStats.completedCount} feitos
                 </span>
               </div>
-              <h2 className="text-lg sm:text-2xl font-black text-text-primary tracking-tight font-display">
-                Calendário de Treinos
-              </h2>
-              <p className="text-xs text-text-secondary mt-0.5">
-                Selecione qualquer dia para editar treinos, séries, cargas (kg) e repetições permanentemente.
-              </p>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                type="button"
-                onClick={() => setIsDayEditorOpen(true)}
-                className="rounded-xl gap-1.5 text-xs px-3.5 py-2 h-10"
-              >
-                <Edit3 size={14} />
-                <span>Editar Cargas & Dia</span>
-              </Button>
-              {onOpenRoutineEditor && (
-                <Button
+            <div className="flex items-center gap-1.5">
+              {(viewMonth !== today.getMonth() ||
+                viewYear !== today.getFullYear() ||
+                formatDateKey(selectedDate) !== formatDateKey(today)) && (
+                <button
                   type="button"
-                  variant="outline"
-                  onClick={() => onOpenRoutineEditor(selectedPlanIndex)}
-                  className="rounded-xl gap-1.5 text-xs px-3 py-2 h-10"
+                  onClick={handleGoToToday}
+                  className="h-9 px-2.5 rounded-lg text-xs font-semibold bg-neon-blue/10 text-neon-blue border border-neon-blue/25 hover:bg-neon-blue/20 transition-colors cursor-pointer"
                 >
-                  <Dumbbell size={14} />
-                  <span>Ficha Completa</span>
-                </Button>
+                  Hoje
+                </button>
               )}
-            </div>
-          </div>
-
-          {/* Calendar Box with App Identity */}
-          <div className="w-full transition-all duration-300 ease-out">
-            <div className="h-full w-full rounded-[24px] border border-surface-light bg-background/60 p-2 transition-colors duration-200 group-hover:border-neon-blue/40">
-              <div
-                className="h-full rounded-2xl border border-surface-light/80 bg-surface/70 p-3 sm:p-4"
-                style={{ boxShadow: "0px 2px 1.5px 0px #A5AEB852 inset" }}
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                aria-label="Mês anterior"
+                className="h-9 w-9 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary hover:border-neon-blue/40 transition-colors cursor-pointer"
               >
-                {/* Calendar Month Navigation Bar */}
-                <div className="flex items-center justify-between gap-2 pb-3 border-b border-surface-light">
-                  <div className="flex items-center gap-2">
-                    <p className="text-sm sm:text-base font-black text-text-primary font-display tracking-tight">
-                      {monthNames[viewMonth]}{" "}
-                      <span className="text-neon-blue font-mono tabular-nums">
-                        {viewYear}
-                      </span>
-                    </p>
-                    <span className="h-1 w-1 rounded-full bg-text-secondary/50" />
-                    <p className="text-[11px] font-mono tabular-nums text-text-secondary">
-                      {monthStats.activeScheduledDays} dias ativos
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-1">
-                    {(viewMonth !== today.getMonth() ||
-                      viewYear !== today.getFullYear() ||
-                      formatDateKey(selectedDate) !== formatDateKey(today)) && (
-                      <button
-                        type="button"
-                        onClick={handleGoToToday}
-                        className="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider bg-neon-blue/10 text-neon-blue border border-neon-blue/25 hover:bg-neon-blue/20 transition-colors mr-1 cursor-pointer"
-                      >
-                        Hoje
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={handlePrevMonth}
-                      aria-label="Mês anterior"
-                      className="h-8 w-8 rounded-xl bg-background/80 border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary hover:border-neon-blue/40 transition-colors cursor-pointer"
-                    >
-                      <ChevronLeft size={16} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleNextMonth}
-                      aria-label="Próximo mês"
-                      className="h-8 w-8 rounded-xl bg-background/80 border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary hover:border-neon-blue/40 transition-colors cursor-pointer"
-                    >
-                      <ChevronRight size={16} />
-                    </button>
-                  </div>
-                </div>
-
-                {/* Days Grid */}
-                <div className="mt-3 grid grid-cols-7 gap-1.5 sm:gap-2">
-                  {renderCalendarDays()}
-                </div>
-
-                {/* Legend */}
-                <div className="mt-3 pt-2.5 border-t border-surface-light/60 flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary">
-                  <div className="flex items-center gap-3">
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-emerald-400" />
-                      <span>Concluído</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-neon-blue" />
-                      <span>Treino Planejado</span>
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <span className="h-2 w-2 rounded-full bg-neon-purple" />
-                      <span>Hoje</span>
-                    </span>
-                  </div>
-                  {monthStats.totalMonthVolume > 0 && (
-                    <span className="font-mono tabular-nums text-[11px] text-text-secondary">
-                      Vol. Mês:{" "}
-                      <strong className="text-text-primary">
-                        {monthStats.totalMonthVolume.toLocaleString("pt-BR")} kg
-                      </strong>
-                    </span>
-                  )}
-                </div>
-              </div>
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                aria-label="Próximo mês"
+                className="h-9 w-9 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary hover:border-neon-blue/40 transition-colors cursor-pointer"
+              >
+                <ChevronRight size={16} />
+              </button>
             </div>
           </div>
 
-          {/* Selected Day Details & Direct Exercise/Load Inspector */}
-          <div className="rounded-2xl border border-surface-light bg-background/50 p-3.5 sm:p-4 space-y-3">
+          {/* Days Grid */}
+          <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+            {renderCalendarDays()}
+          </div>
+
+          {/* Minimal Legend */}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-text-secondary pt-2 border-t border-surface-light">
+            <div className="flex items-center gap-4">
+              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-600 dark:text-emerald-400">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                <span>Concluído</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-amber-600 dark:text-amber-400">
+                <span className="h-2 w-2 rounded-full bg-amber-500" />
+                <span>Planejado</span>
+              </span>
+            </div>
+          </div>
+
+          {/* Selected Day Summary & Direct Editor */}
+          <div className="pt-3 border-t border-surface-light space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <div className="flex items-center gap-2 text-xs text-text-secondary">
-                  <span className="font-bold text-text-primary">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 text-xs text-text-secondary font-mono tabular-nums">
+                  <span className="font-semibold text-text-primary font-sans">
                     {fullDayNames[selectedDate.getDay()]},{" "}
                     {selectedDate.getDate().toString().padStart(2, "0")}/
                     {(selectedDate.getMonth() + 1).toString().padStart(2, "0")}
@@ -532,21 +479,21 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
                   <span aria-hidden="true">·</span>
                   <span>
                     {selectedLog
-                      ? "Atividade Concluída"
+                      ? "Concluído"
                       : selectedPlanDay?.isRest
-                        ? "Dia de Descanso"
-                        : "Treino Planejado"}
+                        ? "Descanso"
+                        : "Planejado"}
                   </span>
                   {selectedLog && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums text-emerald-400 font-bold">
-                        {selectedLog.totalVolume.toLocaleString("pt-BR")} kg
+                      <span className="text-emerald-400 font-semibold">
+                        {(selectedLog.totalVolume || 0).toLocaleString("pt-BR")} kg
                       </span>
                     </>
                   )}
                 </div>
-                <h3 className="text-base sm:text-lg font-black text-text-primary mt-0.5 tracking-tight">
+                <h3 className="text-sm sm:text-base font-bold text-text-primary mt-0.5 truncate">
                   {selectedLog
                     ? selectedLog.dayFocus
                     : selectedPlanDay?.isRest
@@ -555,92 +502,95 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
                 </h3>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 {!selectedPlanDay?.isRest &&
                   (selectedPlanDay?.exercises?.length || 0) > 0 && (
-                    <button
+                    <Button
                       type="button"
+                      variant="outline"
+                      size="sm"
                       onClick={() =>
-                        navigate(`/workouts/active?dayIndex=${selectedPlanIndex}`)
+                        navigate(
+                          `/workouts/active?dayIndex=${selectedPlanIndex}&dateKey=${formatDateKey(selectedDate)}`
+                        )
                       }
-                      className="px-3 py-2 rounded-xl bg-surface border border-surface-light hover:border-neon-blue/50 text-text-primary text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+                      className="gap-1.5 h-9"
                     >
-                      <PlaySquare size={14} className="text-neon-blue" />
+                      <Play size={13} className="text-neon-blue" />
                       <span>Treinar</span>
-                    </button>
+                    </Button>
                   )}
-                <button
-                  type="button"
-                  onClick={() => setIsDayEditorOpen(true)}
-                  className="px-3.5 py-2 rounded-xl bg-neon-blue/15 hover:bg-neon-blue text-neon-blue hover:text-black border border-neon-blue/30 text-xs font-black flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                >
-                  <Edit3 size={14} />
-                  <span>Editar Cargas & Reps</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Exercises & Loads Summary List */}
-            {selectedDayExercisesPreview.length > 0 ? (
-              <div className="space-y-1.5 pt-1">
-                <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text-secondary px-2">
-                  <span>Exercício ({selectedDayExercisesPreview.length})</span>
-                  <span>Séries · Reps · Carga</span>
-                </div>
-                <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1 custom-scrollbar">
-                  {selectedDayExercisesPreview.map((item, idx) => (
-                    <div
-                      key={`${item.id}-${idx}`}
-                      onClick={() => setIsDayEditorOpen(true)}
-                      className="flex items-center justify-between gap-2 rounded-xl bg-surface/90 border border-surface-light px-3 py-2 hover:border-neon-blue/40 transition-colors cursor-pointer group/row"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="font-mono text-[11px] font-bold text-text-secondary w-5 tabular-nums">
-                          {(idx + 1).toString().padStart(2, "0")}.
-                        </span>
-                        <span className="text-xs font-bold text-text-primary truncate group-hover/row:text-neon-blue transition-colors">
-                          {item.name}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 font-mono text-xs tabular-nums">
-                        <span className="text-text-secondary">
-                          {item.setsCount}×{item.repsDisplay.replace(" reps", "")}
-                        </span>
-                        <span aria-hidden="true" className="text-text-secondary/40">
-                          ·
-                        </span>
-                        <span className="font-black text-neon-blue">
-                          {item.weightDisplay}
-                        </span>
-                        <Edit3
-                          size={12}
-                          className="text-text-secondary/50 group-hover/row:text-neon-blue transition-colors ml-1"
-                        />
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="rounded-xl border border-dashed border-surface-light p-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
-                <div>
-                  <p className="text-xs font-bold text-text-primary">
-                    {selectedPlanDay?.isRest
-                      ? "Este dia está configurado como descanso."
-                      : "Nenhum exercício registrado para este dia."}
-                  </p>
-                  <p className="text-[11px] text-text-secondary mt-0.5">
-                    Você pode transformar este dia em treino ativo ou registrar cargas manualmente.
-                  </p>
-                </div>
                 <Button
                   type="button"
                   size="sm"
                   onClick={() => setIsDayEditorOpen(true)}
-                  className="shrink-0 gap-1.5"
+                  className="gap-1.5 h-9"
+                >
+                  <Edit3 size={13} />
+                  <span>Editar Dia</span>
+                </Button>
+                {onOpenRoutineEditor && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onOpenRoutineEditor(selectedPlanIndex)}
+                    className="gap-1.5 h-9 hidden sm:inline-flex"
+                  >
+                    <Dumbbell size={13} />
+                    <span>Ficha</span>
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {selectedDayExercisesPreview.length > 0 ? (
+              <div className="divide-y divide-surface-light rounded-xl border border-surface-light bg-background/50 max-h-48 overflow-y-auto custom-scrollbar">
+                {selectedDayExercisesPreview.map((item, idx) => (
+                  <button
+                    type="button"
+                    key={`${item.id}-${idx}`}
+                    onClick={() => setIsDayEditorOpen(true)}
+                    className="w-full flex items-center justify-between gap-3 px-3 py-2.5 text-left hover:bg-surface-light/60 transition-colors cursor-pointer group"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-mono text-[11px] text-text-secondary w-5 tabular-nums">
+                        {(idx + 1).toString().padStart(2, "0")}
+                      </span>
+                      <span className="text-xs font-medium text-text-primary truncate group-hover:text-neon-blue transition-colors">
+                        {item.name}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0 font-mono text-xs tabular-nums">
+                      <span className="text-text-secondary">
+                        {item.setsCount}×{item.repsDisplay}
+                      </span>
+                      <span aria-hidden="true" className="text-text-secondary/40">
+                        ·
+                      </span>
+                      <span className="font-bold text-neon-blue">
+                        {item.weightDisplay}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-surface-light p-3.5 flex items-center justify-between gap-3">
+                <p className="text-xs text-text-secondary">
+                  {selectedPlanDay?.isRest
+                    ? "Dia configurado como descanso."
+                    : "Nenhum exercício para este dia."}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setIsDayEditorOpen(true)}
+                  className="shrink-0 gap-1"
                 >
                   <Plus size={14} />
-                  <span>Adicionar Treino</span>
+                  <span>Adicionar</span>
                 </Button>
               </div>
             )}
@@ -648,7 +598,6 @@ export function Calendar({ onOpenRoutineEditor, className = "" }: CalendarProps)
         </div>
       </BentoCard>
 
-      {/* Complete Day Workout, Loads & Repetitions Editor Modal */}
       {isDayEditorOpen && (
         <CalendarDayEditorModal
           date={selectedDate}
@@ -723,7 +672,6 @@ export function CalendarDayEditorModal({
     };
   }, [currentPlan, dateKey, planDayIndex, jsDay, existingLog]);
 
-  // Build initial editable exercises combining planned exercises and any existing log sets
   const [focus, setFocus] = useState<string>(
     existingLog?.dayFocus || baseDayPlan.focus || "Treino do Dia"
   );
@@ -737,7 +685,6 @@ export function CalendarDayEditorModal({
   const [exercises, setExercises] = useState<EditableExerciseItem[]>(() => {
     const sourceExercises = baseDayPlan.exercises || [];
 
-    // If there is a workout log on this date and either no planned exercises or user logged specific exercises
     if (existingLog?.exerciseLogs && existingLog.exerciseLogs.length > 0) {
       return existingLog.exerciseLogs.map((exLog, idx) => {
         const matchedPlanEx = sourceExercises.find(
@@ -829,13 +776,13 @@ export function CalendarDayEditorModal({
     });
   });
 
-  // Persistence options
-  const [saveToWeeklyPlan, setSaveToWeeklyPlan] = useState<boolean>(true);
+  const [saveToWeeklyPlan, setSaveToWeeklyPlan] = useState<boolean>(
+    () => formatDateKey(date) >= formatDateKey(new Date()) && !existingLog
+  );
   const [markAsCompletedOnDate, setMarkAsCompletedOnDate] = useState<boolean>(
-    Boolean(existingLog) || date <= new Date()
+    Boolean(existingLog) || formatDateKey(date) <= formatDateKey(new Date())
   );
 
-  // Library search / replace / add state
   const [pickerMode, setPickerMode] = useState<
     { type: "add" } | { type: "replace"; index: number } | null
   >(null);
@@ -861,7 +808,6 @@ export function CalendarDayEditorModal({
       const next = [...prev];
       const item = { ...next[idx], ...updates };
 
-      // If sets count changed, resize setDetails
       if (updates.sets !== undefined) {
         const count = Math.max(1, Math.min(20, updates.sets));
         const currentDetails = item.setDetails || [];
@@ -875,7 +821,6 @@ export function CalendarDayEditorModal({
         }));
       }
 
-      // If default weight changed, update all sets that had the old default weight or sync all sets
       if (updates.weight !== undefined) {
         const newW = Number(updates.weight) || 0;
         item.weight = newW;
@@ -885,7 +830,6 @@ export function CalendarDayEditorModal({
         }));
       }
 
-      // If default reps changed, sync all sets
       if (updates.reps !== undefined) {
         item.reps = updates.reps;
         item.setDetails = (item.setDetails || []).map((s) => ({
@@ -969,7 +913,7 @@ export function CalendarDayEditorModal({
       difficulty: libItem.difficulty,
       equipment: libItem.equipment,
       gifPlaceholder: libItem.gifPlaceholder,
-      _uid: `${libItem.id}-${Math.random().toString(36).slice(2, 7)}`,
+      _uid: nextCalendarUid(libItem.id),
     };
 
     if (pickerMode?.type === "replace") {
@@ -1025,26 +969,37 @@ export function CalendarDayEditorModal({
       intensity: baseDayPlan.intensity || "Alta",
     };
 
-    // 1. Save to currentPlan (weekly schedule & date override)
     if (!currentPlan) {
+      const weekdayOrder = [
+        "Segunda-feira",
+        "Terça-feira",
+        "Quarta-feira",
+        "Quinta-feira",
+        "Sexta-feira",
+        "Sábado",
+        "Domingo",
+      ];
       const newSchedule: WorkoutDayPlan[] = Array.from({ length: 7 }).map(
         (_, i) =>
           i === planDayIndex
             ? updatedDayPlan
             : {
-                dayName: `Dia ${i + 1}`,
+                dayName: weekdayOrder[i] || `Dia ${i + 1}`,
                 focus: "Descanso",
                 isRest: true,
                 exercises: [],
                 intensity: "Leve",
               }
       );
-      setPlan({
-        id: `plan_${Date.now()}`,
-        generatedAt: new Date().toISOString(),
-        phaseName: "Plano Personalizado",
-        schedule: newSchedule,
-      });
+      setPlan(
+        normalizeWorkoutPlan({
+          id: `plan_${Date.now()}`,
+          generatedAt: new Date().toISOString(),
+          programName: "Plano Personalizado",
+          phaseName: "Plano Personalizado",
+          schedule: newSchedule,
+        })
+      );
     } else {
       if (saveToWeeklyPlan) {
         updateDayPlan(planDayIndex, updatedDayPlan);
@@ -1052,7 +1007,6 @@ export function CalendarDayEditorModal({
       updateDateOverride(dateKey, updatedDayPlan);
     }
 
-    // 2. Save or update WorkoutLog in workoutHistory for this date
     if (markAsCompletedOnDate && !isRest && cleanedExercises.length > 0) {
       let totalVolume = 0;
       const exerciseLogs = cleanedExercises.map((ex) => {
@@ -1076,14 +1030,16 @@ export function CalendarDayEditorModal({
         };
       });
 
-      const logDateIso = existingLog?.date || new Date(
-        date.getFullYear(),
-        date.getMonth(),
-        date.getDate(),
-        12,
-        0,
-        0
-      ).toISOString();
+      const logDateIso =
+        existingLog?.date ||
+        new Date(
+          date.getFullYear(),
+          date.getMonth(),
+          date.getDate(),
+          12,
+          0,
+          0
+        ).toISOString();
 
       const updatedLog: WorkoutLog = {
         id: existingLog?.id || `log_${dateKey}_${Date.now()}`,
@@ -1111,12 +1067,12 @@ export function CalendarDayEditorModal({
   if (typeof window === "undefined") return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[120] bg-background/95 backdrop-blur-2xl flex flex-col font-sans text-text-primary">
-      {/* Sticky Top Header */}
-      <div className="flex-shrink-0 border-b border-surface-light bg-surface/90 px-4 sm:px-6 pt-8 sm:pt-6 pb-4">
+    <div className="fixed inset-0 z-[120] bg-background flex flex-col font-sans text-text-primary">
+      {/* Compact Sticky Header */}
+      <div className="flex-shrink-0 border-b border-surface-light bg-surface px-4 sm:px-6 py-4">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="flex items-center gap-2 text-xs text-neon-blue font-bold">
+            <div className="flex items-center gap-1.5 text-xs text-neon-blue font-semibold">
               <CalendarIcon size={13} />
               <span>
                 {fullDayNames[jsDay]},{" "}
@@ -1127,42 +1083,33 @@ export function CalendarDayEditorModal({
                 })}
               </span>
             </div>
-            <h2 className="text-lg sm:text-xl font-black text-text-primary tracking-tight font-display truncate mt-0.5">
-              Editar Treino, Cargas & Repetições
+            <h2 className="text-base sm:text-lg font-bold text-text-primary tracking-tight font-display truncate mt-0.5">
+              Editar Dia & Cargas
             </h2>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            className="h-10 w-10 rounded-2xl bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer shrink-0"
+            aria-label="Fechar"
+            className="h-11 w-11 rounded-xl bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors cursor-pointer shrink-0"
           >
             <X size={18} />
           </button>
         </div>
       </div>
 
-      {/* Scrollable Body */}
+      {/* Body */}
       <div className="flex-1 overflow-y-auto custom-scrollbar">
-        <div className="max-w-3xl mx-auto p-4 sm:p-6 pb-36 space-y-5">
+        <div className="max-w-3xl mx-auto p-4 sm:p-6 pb-32 space-y-4">
           {pickerMode !== null ? (
-            /* Exercise Library Picker */
-            <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="space-y-4"
-            >
+            <div className="space-y-4">
               <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-base font-black text-text-primary">
-                    {pickerMode.type === "replace"
-                      ? "Substituir Exercício"
-                      : "Adicionar Exercício ao Dia"}
-                  </h3>
-                  <p className="text-xs text-text-secondary">
-                    Escolha um exercício da biblioteca para configurar séries, cargas e repetições.
-                  </p>
-                </div>
+                <h3 className="text-base font-bold text-text-primary">
+                  {pickerMode.type === "replace"
+                    ? "Substituir Exercício"
+                    : "Adicionar Exercício"}
+                </h3>
                 <Button
                   type="button"
                   variant="outline"
@@ -1177,56 +1124,83 @@ export function CalendarDayEditorModal({
               </div>
 
               <div className="relative">
-                <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary w-4 h-4" />
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-text-secondary w-4 h-4" />
                 <input
                   type="text"
-                  placeholder="Buscar por nome ou músculo (ex: Supino, Agachamento, Panturrilha)..."
+                  placeholder="Buscar por nome ou músculo..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-surface border border-surface-light rounded-2xl py-3 pl-11 pr-4 text-sm text-text-primary font-medium focus:border-neon-blue focus:outline-none"
+                  className="w-full bg-surface border border-surface-light rounded-xl py-3 pl-10 pr-10 text-sm text-text-primary focus:border-neon-blue focus:outline-none"
                 />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Limpar busca"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg flex items-center justify-center text-text-secondary hover:text-text-primary cursor-pointer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
               </div>
 
-              <div className="space-y-2.5">
-                {libraryResults.map((lib) => (
-                  <button
-                    key={lib.id}
-                    type="button"
-                    onClick={() => handleSelectFromLibrary(lib)}
-                    className="w-full text-left bg-surface border border-surface-light p-3.5 rounded-2xl flex items-center justify-between hover:border-neon-blue/40 transition-all cursor-pointer group"
-                  >
-                    <div className="flex items-center gap-3.5 min-w-0">
-                      <div className="w-14 h-14 rounded-xl overflow-hidden bg-background relative shrink-0 border border-surface-light">
-                        <ExerciseMedia
-                          exerciseNameOrId={lib.name || lib.id}
-                          name={lib.name}
-                          id={lib.id}
-                          fallbackMuscle={lib.targetMuscles[0]}
-                        />
+              {libraryResults.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-surface-light bg-surface p-8 text-center space-y-2">
+                  <p className="text-xs text-text-secondary">
+                    Nenhum exercício encontrado para &ldquo;{searchQuery}&rdquo;.
+                  </p>
+                  {searchQuery && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setSearchQuery("")}
+                    >
+                      Limpar busca
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                <div className="divide-y divide-surface-light rounded-2xl border border-surface-light bg-surface overflow-hidden">
+                  {libraryResults.map((lib) => (
+                    <button
+                      key={lib.id}
+                      type="button"
+                      onClick={() => handleSelectFromLibrary(lib)}
+                      className="w-full text-left p-3 flex items-center justify-between hover:bg-surface-light transition-colors cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-lg overflow-hidden bg-background relative shrink-0 border border-surface-light">
+                          <ExerciseMedia
+                            exerciseNameOrId={lib.name || lib.id}
+                            name={lib.name}
+                            id={lib.id}
+                            fallbackMuscle={lib.targetMuscles[0]}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="font-semibold text-text-primary text-sm group-hover:text-neon-blue transition-colors truncate">
+                            {lib.name}
+                          </h4>
+                          <p className="text-xs text-text-secondary truncate mt-0.5">
+                            {lib.targetMuscles.join(" · ")} · {lib.equipment}
+                          </p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h4 className="font-black text-text-primary text-sm group-hover:text-neon-blue transition-colors truncate">
-                          {lib.name}
-                        </h4>
-                        <p className="text-xs text-text-secondary truncate mt-0.5">
-                          {lib.targetMuscles.join(" · ")} — {lib.equipment}
-                        </p>
+                      <div className="w-9 h-9 rounded-lg bg-neon-blue/10 text-neon-blue flex items-center justify-center group-hover:bg-neon-blue group-hover:text-black transition-colors shrink-0 ml-2">
+                        <Plus size={16} />
                       </div>
-                    </div>
-                    <div className="w-9 h-9 rounded-xl bg-neon-blue/10 text-neon-blue flex items-center justify-center group-hover:bg-neon-blue group-hover:text-black transition-colors shrink-0 ml-2">
-                      <Plus size={18} />
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : (
-            /* Main Day & Load Editor */
             <>
-              {/* Workout Title & Persistence Controls */}
+              {/* Day metadata & persistence toggles */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-surface border border-surface-light rounded-2xl p-4">
                 <div className="sm:col-span-2">
-                  <label className="text-xs font-bold text-text-secondary block mb-1.5">
+                  <label className="text-xs font-medium text-text-secondary block mb-1.5">
                     Foco / Nome do Treino
                   </label>
                   <input
@@ -1234,14 +1208,14 @@ export function CalendarDayEditorModal({
                     value={focus}
                     disabled={isRest}
                     onChange={(e) => setFocus(e.target.value)}
-                    placeholder="Ex: Peito, Ombros e Tríceps"
-                    className="w-full bg-background border border-surface-light rounded-xl px-3.5 py-2.5 text-sm font-black text-text-primary focus:outline-none focus:border-neon-blue disabled:opacity-50"
+                    placeholder="Ex: Peito e Tríceps"
+                    className="w-full bg-background border border-surface-light rounded-xl px-3.5 py-2.5 text-sm font-semibold text-text-primary focus:outline-none focus:border-neon-blue disabled:opacity-50"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-text-secondary block mb-1.5">
-                    Duração Estimada (min)
+                  <label className="text-xs font-medium text-text-secondary block mb-1.5">
+                    Duração (min)
                   </label>
                   <input
                     type="number"
@@ -1252,25 +1226,24 @@ export function CalendarDayEditorModal({
                     onChange={(e) =>
                       setDurationMinutes(parseInt(e.target.value, 10) || 45)
                     }
-                    className="w-full bg-background border border-surface-light rounded-xl px-3.5 py-2.5 text-sm font-mono font-black text-text-primary focus:outline-none focus:border-neon-blue disabled:opacity-50 tabular-nums"
+                    className="w-full bg-background border border-surface-light rounded-xl px-3.5 py-2.5 text-sm font-mono font-semibold text-text-primary focus:outline-none focus:border-neon-blue disabled:opacity-50 tabular-nums"
                   />
                 </div>
 
-                {/* Persistence Toggles */}
-                <div className="sm:col-span-3 pt-2 border-t border-surface-light grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-background/60 border border-surface-light cursor-pointer">
+                <div className="sm:col-span-3 pt-3 border-t border-surface-light grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-background border border-surface-light cursor-pointer">
                     <input
                       type="checkbox"
                       checked={saveToWeeklyPlan}
                       onChange={(e) => setSaveToWeeklyPlan(e.target.checked)}
                       className="w-4 h-4 accent-neon-blue rounded"
                     />
-                    <span className="text-xs font-medium text-text-primary">
-                      Fixar na rotina de <strong>{fullDayNames[jsDay]}</strong>
+                    <span className="text-xs text-text-primary">
+                      Fixar em {fullDayNames[jsDay]}
                     </span>
                   </label>
 
-                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-background/60 border border-surface-light cursor-pointer">
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-background border border-surface-light cursor-pointer">
                     <input
                       type="checkbox"
                       checked={markAsCompletedOnDate}
@@ -1280,12 +1253,12 @@ export function CalendarDayEditorModal({
                       }
                       className="w-4 h-4 accent-emerald-500 rounded"
                     />
-                    <span className="text-xs font-medium text-text-primary">
-                      Marcar dia como <strong>Treino Concluído</strong>
+                    <span className="text-xs text-text-primary">
+                      Marcar como Concluído
                     </span>
                   </label>
 
-                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-background/60 border border-surface-light cursor-pointer">
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-background border border-surface-light cursor-pointer">
                     <input
                       type="checkbox"
                       checked={isRest}
@@ -1293,27 +1266,21 @@ export function CalendarDayEditorModal({
                         setIsRest(e.target.checked);
                         if (e.target.checked) setMarkAsCompletedOnDate(false);
                       }}
-                      className="w-4 h-4 accent-neon-purple rounded"
+                      className="w-4 h-4 accent-neon-blue rounded"
                     />
-                    <span className="text-xs font-medium text-text-primary">
-                      Dia de <strong>Descanso</strong>
+                    <span className="text-xs text-text-primary">
+                      Dia de Descanso
                     </span>
                   </label>
                 </div>
               </div>
 
-              {/* Exercises List with Set-by-Set Weight & Reps Editor */}
               {!isRest && (
-                <div className="space-y-4">
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <div>
-                      <h3 className="text-sm font-black text-text-primary">
-                        Exercícios, Séries, Cargas (kg) & Repetições
-                      </h3>
-                      <p className="text-xs text-text-secondary">
-                        Ajuste a carga padrão ou edite cada série individualmente.
-                      </p>
-                    </div>
+                    <h3 className="text-sm font-bold text-text-primary">
+                      Exercícios & Séries ({exercises.length})
+                    </h3>
                     <Button
                       type="button"
                       size="sm"
@@ -1321,44 +1288,39 @@ export function CalendarDayEditorModal({
                       className="gap-1.5"
                     >
                       <Plus size={14} />
-                      <span>Novo Exercício</span>
+                      <span>Adicionar</span>
                     </Button>
                   </div>
 
                   {exercises.length === 0 ? (
-                    <div className="rounded-2xl border-2 border-dashed border-surface-light p-8 text-center space-y-3">
+                    <div className="rounded-2xl border border-dashed border-surface-light p-8 text-center space-y-3">
                       <Dumbbell
-                        size={32}
+                        size={28}
                         className="mx-auto text-text-secondary/50"
                       />
-                      <div>
-                        <p className="text-sm font-bold text-text-primary">
-                          Nenhum exercício neste dia
-                        </p>
-                        <p className="text-xs text-text-secondary mt-0.5">
-                          Adicione exercícios da biblioteca para configurar cargas e repetições.
-                        </p>
-                      </div>
+                      <p className="text-xs text-text-secondary">
+                        Nenhum exercício configurado para este dia.
+                      </p>
                       <Button
                         type="button"
+                        size="sm"
                         onClick={() => setPickerMode({ type: "add" })}
                         className="gap-1.5"
                       >
-                        <Plus size={15} />
-                        <span>Adicionar Primeiro Exercício</span>
+                        <Plus size={14} />
+                        <span>Adicionar Exercício</span>
                       </Button>
                     </div>
                   ) : (
-                    <div className="space-y-4">
+                    <div className="space-y-3">
                       {exercises.map((ex, exIdx) => (
                         <div
                           key={ex._uid}
-                          className="rounded-2xl bg-surface border border-surface-light p-4 space-y-4 shadow-lg"
+                          className="rounded-2xl bg-surface border border-surface-light p-4 space-y-3"
                         >
-                          {/* Exercise Top Row */}
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0 flex-1">
-                              <div className="w-16 h-16 rounded-xl overflow-hidden bg-background border border-surface-light shrink-0">
+                              <div className="w-12 h-12 rounded-xl overflow-hidden bg-background border border-surface-light shrink-0">
                                 <ExerciseMedia
                                   exerciseNameOrId={ex.name || ex.id}
                                   name={ex.name}
@@ -1367,17 +1329,10 @@ export function CalendarDayEditorModal({
                                 />
                               </div>
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 text-[11px] font-mono text-neon-blue font-bold">
-                                  <span>#{(exIdx + 1).toString().padStart(2, "0")}</span>
-                                  {ex.targetMuscles?.[0] && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="text-text-secondary truncate">
-                                        {ex.targetMuscles.join(", ")}
-                                      </span>
-                                    </>
-                                  )}
-                                </div>
+                                <span className="text-[11px] font-mono text-text-secondary tabular-nums">
+                                  #{(exIdx + 1).toString().padStart(2, "0")}
+                                  {ex.targetMuscles?.[0] ? ` · ${ex.targetMuscles[0]}` : ""}
+                                </span>
                                 <input
                                   type="text"
                                   value={ex.name}
@@ -1386,62 +1341,56 @@ export function CalendarDayEditorModal({
                                       name: e.target.value,
                                     })
                                   }
-                                  className="w-full bg-transparent border-b border-dashed border-surface-light focus:border-neon-blue text-sm sm:text-base font-black text-text-primary focus:outline-none py-0.5"
+                                  className="w-full bg-transparent border-b border-surface-light focus:border-neon-blue text-sm font-bold text-text-primary focus:outline-none py-0.5"
                                 />
                               </div>
                             </div>
 
-                            {/* Reorder / Swap / Delete Controls */}
                             <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => handleMoveExercise(exIdx, "up")}
                                 disabled={exIdx === 0}
-                                title="Mover para cima"
-                                className="h-8 w-8 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
+                                aria-label="Mover para cima"
+                                className="h-9 w-9 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
                               >
                                 <ArrowUp size={14} />
                               </button>
                               <button
                                 type="button"
-                                onClick={() =>
-                                  handleMoveExercise(exIdx, "down")
-                                }
+                                onClick={() => handleMoveExercise(exIdx, "down")}
                                 disabled={exIdx === exercises.length - 1}
-                                title="Mover para baixo"
-                                className="h-8 w-8 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
+                                aria-label="Mover para baixo"
+                                className="h-9 w-9 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-text-primary disabled:opacity-30 cursor-pointer"
                               >
                                 <ArrowDown size={14} />
                               </button>
                               <button
                                 type="button"
                                 onClick={() =>
-                                  setPickerMode({
-                                    type: "replace",
-                                    index: exIdx,
-                                  })
+                                  setPickerMode({ type: "replace", index: exIdx })
                                 }
-                                title="Trocar exercício"
-                                className="h-8 w-8 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-neon-blue hover:border-neon-blue/40 cursor-pointer"
+                                aria-label="Substituir exercício"
+                                className="h-9 w-9 rounded-lg bg-background border border-surface-light flex items-center justify-center text-text-secondary hover:text-neon-blue cursor-pointer"
                               >
                                 <Replace size={14} />
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleRemoveExercise(exIdx)}
-                                title="Remover exercício"
-                                className="h-8 w-8 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white cursor-pointer"
+                                aria-label="Remover exercício"
+                                className="h-9 w-9 rounded-lg bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400 hover:bg-red-500 hover:text-white cursor-pointer"
                               >
                                 <Trash2 size={14} />
                               </button>
                             </div>
                           </div>
 
-                          {/* Quick Master Controls (Sets, Reps Target, Default Weight kg, Rest) */}
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          {/* Master controls */}
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                             <div className="bg-background rounded-xl p-2.5 border border-surface-light">
-                              <span className="text-[10px] font-bold text-text-secondary block mb-1">
-                                Total de Séries
+                              <span className="text-[11px] text-text-secondary block mb-0.5">
+                                Séries
                               </span>
                               <input
                                 type="number"
@@ -1453,13 +1402,12 @@ export function CalendarDayEditorModal({
                                     sets: parseInt(e.target.value, 10) || 1,
                                   })
                                 }
-                                className="w-full bg-transparent font-mono font-black text-sm text-text-primary focus:outline-none tabular-nums"
+                                className="w-full bg-transparent font-mono font-bold text-sm text-text-primary focus:outline-none tabular-nums"
                               />
                             </div>
-
                             <div className="bg-background rounded-xl p-2.5 border border-surface-light">
-                              <span className="text-[10px] font-bold text-text-secondary block mb-1">
-                                Repetições (Meta)
+                              <span className="text-[11px] text-text-secondary block mb-0.5">
+                                Meta Reps
                               </span>
                               <input
                                 type="text"
@@ -1470,12 +1418,11 @@ export function CalendarDayEditorModal({
                                   })
                                 }
                                 placeholder="10-12"
-                                className="w-full bg-transparent font-mono font-black text-sm text-text-primary focus:outline-none tabular-nums"
+                                className="w-full bg-transparent font-mono font-bold text-sm text-text-primary focus:outline-none tabular-nums"
                               />
                             </div>
-
                             <div className="bg-background rounded-xl p-2.5 border border-neon-blue/30">
-                              <span className="text-[10px] font-bold text-neon-blue block mb-1">
+                              <span className="text-[11px] text-neon-blue block mb-0.5">
                                 Carga Base (kg)
                               </span>
                               <input
@@ -1488,13 +1435,12 @@ export function CalendarDayEditorModal({
                                     weight: parseFloat(e.target.value) || 0,
                                   })
                                 }
-                                className="w-full bg-transparent font-mono font-black text-sm text-neon-blue focus:outline-none tabular-nums"
+                                className="w-full bg-transparent font-mono font-bold text-sm text-neon-blue focus:outline-none tabular-nums"
                               />
                             </div>
-
                             <div className="bg-background rounded-xl p-2.5 border border-surface-light">
-                              <span className="text-[10px] font-bold text-text-secondary block mb-1">
-                                Descanso (seg)
+                              <span className="text-[11px] text-text-secondary block mb-0.5">
+                                Descanso (s)
                               </span>
                               <input
                                 type="number"
@@ -1508,88 +1454,59 @@ export function CalendarDayEditorModal({
                                     rest: `${secs}s`,
                                   });
                                 }}
-                                className="w-full bg-transparent font-mono font-black text-sm text-text-primary focus:outline-none tabular-nums"
+                                className="w-full bg-transparent font-mono font-bold text-sm text-text-primary focus:outline-none tabular-nums"
                               />
                             </div>
                           </div>
 
-                          {/* Per-Set Detailed Load & Reps Table */}
-                          <div className="rounded-xl bg-background/60 border border-surface-light p-3 space-y-2">
-                            <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider text-text-secondary px-1">
-                              <span>Série Individual</span>
-                              <span>Carga (kg) × Repetições</span>
-                            </div>
-
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {(ex.setDetails || []).map((setItem, sIdx) => (
-                                <div
-                                  key={sIdx}
-                                  className="flex items-center justify-between gap-2 rounded-lg bg-surface border border-surface-light px-2.5 py-1.5"
-                                >
-                                  <span className="font-mono text-xs font-bold text-text-secondary w-14 shrink-0 tabular-nums">
-                                    Série {sIdx + 1}
+                          {/* Individual sets */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                            {(ex.setDetails || []).map((setItem, sIdx) => (
+                              <div
+                                key={sIdx}
+                                className="flex items-center justify-between gap-2 rounded-xl bg-background border border-surface-light px-3 py-2"
+                              >
+                                <span className="font-mono text-xs text-text-secondary tabular-nums">
+                                  S{sIdx + 1}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <input
+                                    type="number"
+                                    step="0.5"
+                                    min={0}
+                                    value={setItem.weight}
+                                    onChange={(e) =>
+                                      handleUpdateSingleSet(
+                                        exIdx,
+                                        sIdx,
+                                        "weight",
+                                        e.target.value
+                                      )
+                                    }
+                                    className="w-16 bg-surface border border-surface-light focus:border-neon-blue rounded-lg px-2 py-1 text-xs font-mono font-bold text-center text-neon-blue focus:outline-none tabular-nums"
+                                  />
+                                  <span className="text-[11px] font-mono text-text-secondary">
+                                    kg ×
                                   </span>
-
-                                  <div className="flex items-center gap-1.5 flex-1 justify-end">
-                                    <div className="relative flex items-center">
-                                      <input
-                                        type="number"
-                                        step="0.5"
-                                        min={0}
-                                        value={setItem.weight}
-                                        onChange={(e) =>
-                                          handleUpdateSingleSet(
-                                            exIdx,
-                                            sIdx,
-                                            "weight",
-                                            e.target.value
-                                          )
-                                        }
-                                        className="w-20 bg-background border border-surface-light focus:border-neon-blue rounded-lg px-2 py-1 text-xs font-mono font-black text-center text-neon-blue focus:outline-none tabular-nums"
-                                      />
-                                      <span className="ml-1 text-[10px] font-mono text-text-secondary">
-                                        kg
-                                      </span>
-                                    </div>
-
-                                    <span className="text-xs text-text-secondary font-mono">
-                                      ×
-                                    </span>
-
-                                    <div className="relative flex items-center">
-                                      <input
-                                        type="text"
-                                        value={setItem.reps}
-                                        onChange={(e) =>
-                                          handleUpdateSingleSet(
-                                            exIdx,
-                                            sIdx,
-                                            "reps",
-                                            e.target.value
-                                          )
-                                        }
-                                        className="w-16 bg-background border border-surface-light focus:border-neon-blue rounded-lg px-2 py-1 text-xs font-mono font-black text-center text-text-primary focus:outline-none tabular-nums"
-                                      />
-                                      <span className="ml-1 text-[10px] font-mono text-text-secondary">
-                                        reps
-                                      </span>
-                                    </div>
-                                  </div>
+                                  <input
+                                    type="text"
+                                    value={setItem.reps}
+                                    onChange={(e) =>
+                                      handleUpdateSingleSet(
+                                        exIdx,
+                                        sIdx,
+                                        "reps",
+                                        e.target.value
+                                      )
+                                    }
+                                    className="w-14 bg-surface border border-surface-light focus:border-neon-blue rounded-lg px-2 py-1 text-xs font-mono font-bold text-center text-text-primary focus:outline-none tabular-nums"
+                                  />
                                 </div>
-                              ))}
-                            </div>
+                              </div>
+                            ))}
                           </div>
                         </div>
                       ))}
-
-                      <button
-                        type="button"
-                        onClick={() => setPickerMode({ type: "add" })}
-                        className="w-full py-3.5 rounded-2xl border-2 border-dashed border-surface-light hover:border-neon-blue/40 text-text-secondary hover:text-neon-blue font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all cursor-pointer"
-                      >
-                        <Plus size={16} />
-                        <span>Adicionar Outro Exercício</span>
-                      </button>
                     </div>
                   )}
                 </div>
@@ -1599,25 +1516,25 @@ export function CalendarDayEditorModal({
         </div>
       </div>
 
-      {/* Sticky Bottom Save Bar */}
+      {/* Bottom Save Bar */}
       {pickerMode === null && (
-        <div className="fixed bottom-0 left-0 right-0 z-[130] border-t border-surface-light bg-surface/95 backdrop-blur-xl p-4">
+        <div className="fixed bottom-0 left-0 right-0 z-[130] border-t border-surface-light bg-surface/95 backdrop-blur-md p-4">
           <div className="max-w-3xl mx-auto flex items-center gap-3">
             <Button
               type="button"
               variant="secondary"
               onClick={onClose}
-              className="w-1/3 h-12 rounded-xl"
+              className="w-1/3"
             >
               Cancelar
             </Button>
             <Button
               type="button"
               onClick={handleSaveAll}
-              className="flex-1 h-12 rounded-xl gap-2 text-sm font-black"
+              className="flex-1 gap-2"
             >
               <Save size={16} />
-              <span>Salvar Permanentemente</span>
+              <span>Salvar Alterações</span>
             </Button>
           </div>
         </div>
@@ -1644,48 +1561,23 @@ export function BentoCard({
   rowSpan = 8,
   colSpan = 7,
   className = "",
-  showHoverGradient = true,
+  showHoverGradient = false,
   hideOverflow = true,
   linkTo,
 }: BentoCardProps) {
   const cardContent = (
     <div
-      className={`group relative flex flex-col rounded-2xl border border-surface-light bg-surface p-4 sm:p-6 shadow-2xl transition-colors hover:border-neon-blue/30 ${
+      className={`group relative flex flex-col rounded-2xl border border-surface-light bg-surface p-4 sm:p-5 transition-colors hover:border-neon-blue/30 ${
         hideOverflow ? "overflow-hidden" : ""
       } ${height} row-span-${rowSpan} col-span-${colSpan} ${className}`}
     >
-      {/* Ambient App Identity Glows */}
-      <div className="pointer-events-none absolute -top-12 -right-12 h-48 w-48 rounded-full bg-neon-blue/10 blur-[70px]" />
-      <div className="pointer-events-none absolute -bottom-12 -left-12 h-40 w-40 rounded-full bg-neon-purple/15 blur-[60px]" />
-
       {linkTo && (
-        <div className="absolute bottom-4 right-6 z-[999] flex h-11 w-11 rotate-6 items-center justify-center rounded-full bg-neon-blue text-black opacity-0 transition-all duration-300 ease-in-out group-hover:translate-y-[-6px] group-hover:rotate-0 group-hover:opacity-100 shadow-lg">
-          <svg
-            className="h-5 w-5 text-black"
-            width="24"
-            height="24"
-            fill="none"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M17.25 15.25V6.75H8.75"
-            />
-            <path
-              stroke="currentColor"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth="2"
-              d="M17 7L6.75 17.25"
-            />
-          </svg>
+        <div className="absolute bottom-4 right-4 z-30 flex h-10 w-10 items-center justify-center rounded-full bg-neon-blue text-black opacity-0 transition-opacity group-hover:opacity-100">
+          <ArrowUpRight className="h-4 w-4 text-black" />
         </div>
       )}
       {showHoverGradient && (
-        <div className="user-select-none pointer-events-none absolute inset-0 z-10 bg-gradient-to-tl from-neon-blue/10 via-transparent to-transparent opacity-0 transition-opacity duration-300 ease-in-out group-hover:opacity-100" />
+        <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-tl from-neon-blue/5 via-transparent to-transparent opacity-0 transition-opacity group-hover:opacity-100" />
       )}
       <div className="relative z-20">{children}</div>
     </div>

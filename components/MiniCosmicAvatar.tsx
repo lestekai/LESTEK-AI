@@ -356,9 +356,17 @@ export function MiniCosmicAvatar({ streak, auraColor = 'rgba(0,240,255,0.2)', si
                transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut' }}
             >
                {/* Drone Core */}
-               <div className="w-2 h-2 rounded-full bg-text-primary animate-pulse" style={{ boxShadow: `0 0 15px 5px ${sat.color || '#fff'}` }} />
+               <motion.div
+                 animate={{ opacity: [0.55, 1, 0.55] }}
+                 transition={{ duration: 2, repeat: Infinity, ease: 'easeInOut' }}
+                 className="w-2 h-2 rounded-full bg-text-primary"
+                 style={{ boxShadow: `0 0 15px 5px ${sat.color || '#fff'}` }}
+               />
                {/* Tech Lines */}
-               <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/carbon-fibre.png')] opacity-50 mix-blend-overlay" />
+               <div
+                 className="absolute inset-0 opacity-40 mix-blend-overlay"
+                 style={{ backgroundImage: 'repeating-linear-gradient(45deg, rgba(255,255,255,0.2) 0px, rgba(255,255,255,0.2) 1px, transparent 1px, transparent 4px)' }}
+               />
             </motion.div>
          ))}
 

@@ -4,306 +4,558 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useWorkoutStore } from '@/lib/workoutStore';
 import { motion, AnimatePresence } from 'motion/react';
-import { Target, CheckCircle2, Circle, Flame, ChevronRight, Activity, Calendar, Zap, RotateCcw, ArrowRight, Trophy, ArrowLeft, ChevronUp, ChevronDown, Check, Clock, Dumbbell, Info } from 'lucide-react';
-
+import {
+  CheckCircle2,
+  Flame,
+  RotateCcw,
+  ArrowLeft,
+  ChevronUp,
+  ChevronDown,
+  Check,
+  Clock,
+  Dumbbell,
+  Info,
+  Activity,
+  Lock,
+} from 'lucide-react';
 import { BottomNav } from '@/components/BottomNav';
-
-function CircularProgress({ progress }: { progress: number }) {
-  const radius = 20;
-  const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (progress / 100) * circumference;
-
-  return (
-    <div className="relative w-10 h-10 flex items-center justify-center bg-surface border border-surface-light rounded-full shadow-inner shrink-0">
-      <svg className="w-12 h-12 transform -rotate-90">
-        <circle
-          cx="24"
-          cy="24"
-          r={radius}
-          stroke="currentColor"
-          strokeWidth="3"
-          fill="transparent"
-          className="text-text-primary/5"
-        />
-        <circle
-          cx="24"
-          cy="24"
-          r={radius}
-          stroke="currentColor"
-          strokeWidth="3"
-          fill="transparent"
-          strokeDasharray={circumference}
-          strokeDashoffset={offset}
-          className="text-[#e57d3b] transition-all duration-1000 ease-out"
-        />
-      </svg>
-      <span className="absolute text-[10px] font-black text-text-primary">{progress}%</span>
-    </div>
-  );
-}
+import { useAppStore } from '@/lib/store';
+import { getUserEntitlements } from '@/lib/plans';
 
 export default function ProgressionPage() {
-  const { currentPlan, workoutHistory: rawWorkoutHistory, advanceWeek, repeatWeek, advancePhase, restartPhase } = useWorkoutStore();
+  const {
+    currentPlan,
+    workoutHistory: rawWorkoutHistory,
+    advanceWeek,
+    repeatWeek,
+    advancePhase,
+    restartPhase,
+  } = useWorkoutStore();
   const workoutHistory = Array.isArray(rawWorkoutHistory) ? rawWorkoutHistory : [];
   const navigate = useNavigate();
-  
-  const currentPhaseIndex = currentPlan?.currentPhaseIndex || 0;
-  const [selectedPhaseIndex, setSelectedPhaseIndex] = useState(currentPhaseIndex);
+  const { profile } = useAppStore();
+  const entitlements = getUserEntitlements(profile);
 
-  if (!currentPlan) {
+  const currentPhaseIndex = currentPlan?.currentPhaseIndex || 0;
+  const [manualPhaseSelection, setManualPhaseSelection] = useState<{
+    basePhaseIndex: number;
+    selected: number;
+  } | null>(null);
+  const selectedPhaseIndex =
+    manualPhaseSelection && manualPhaseSelection.basePhaseIndex === currentPhaseIndex
+      ? manualPhaseSelection.selected
+      : currentPhaseIndex;
+  const setSelectedPhaseIndex = (idx: number) =>
+    setManualPhaseSelection({ basePhaseIndex: currentPhaseIndex, selected: idx });
+  const [showPhaseInfo, setShowPhaseInfo] = useState(false);
+  const [actionToast, setActionToast] = useState<string | null>(null);
+
+  const triggerToast = (msg: string) => {
+    setActionToast(msg);
+    setTimeout(() => setActionToast(null), 3200);
+  };
+
+  if (!entitlements.canUseWorkoutProgression) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4 font-sans">
-        <h2 className="text-2xl font-black text-text-primary mb-2">Sem plano ativo</h2>
-        <button onClick={() => navigate('/workouts')} className="bg-background text-black px-4 py-3 rounded-xl font-black uppercase text-sm">Criar Treino</button>
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center space-y-4 font-sans pb-28">
+        <div className="w-12 h-12 rounded-2xl bg-neon-blue/10 border border-neon-blue/30 flex items-center justify-center text-neon-blue">
+          <Lock size={22} />
+        </div>
+        <h2 className="text-xl font-bold text-text-primary">Progressão Semanal por Fases</h2>
+        <p className="text-xs text-text-secondary max-w-xs leading-relaxed">
+          O controle de semanas, ciclos e evolução por fases é liberado a partir do plano Evolux Orbit (R$ 9/ano).
+        </p>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => navigate('/workouts')}
+            className="h-11 px-5 bg-surface border border-surface-light text-text-primary rounded-xl font-semibold text-xs cursor-pointer"
+          >
+            Voltar
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/plans')}
+            className="h-11 px-6 bg-neon-blue text-black rounded-xl font-bold text-xs cursor-pointer"
+          >
+            Ver Planos
+          </button>
+        </div>
+        <BottomNav />
       </div>
     );
   }
 
-  const phases = currentPlan.phases || [{
-    id: 'fase_1',
-    name: currentPlan.phaseName || 'Fase Única',
-    description: currentPlan.planPromptDescription || 'Evolução contínua.',
-    durationWeeks: 4,
-    schedule: currentPlan.schedule
-  }];
+  if (!currentPlan) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center space-y-4 font-sans pb-28">
+        <h2 className="text-xl font-bold text-text-primary">Sem plano ativo</h2>
+        <p className="text-xs text-text-secondary max-w-xs">
+          Crie ou selecione um plano de treino para acompanhar sua progressão semanal.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('/workouts')}
+          className="h-11 px-6 bg-neon-blue text-black rounded-xl font-bold text-xs cursor-pointer"
+        >
+          Ir para Treinos
+        </button>
+        <BottomNav />
+      </div>
+    );
+  }
 
+  const phases =
+    currentPlan.phases && currentPlan.phases.length > 0
+      ? currentPlan.phases
+      : [
+          {
+            id: currentPlan.phaseId || 'fase_1',
+            name: currentPlan.phaseName || currentPlan.programName || 'Fase Única',
+            description:
+              currentPlan.planPromptDescription || 'Evolução contínua.',
+            durationWeeks: 4,
+            schedule: currentPlan.schedule || [],
+          },
+        ];
+
+  const safePhaseIdx = Math.min(currentPhaseIndex, phases.length - 1);
+  const safeSelectedIdx = Math.min(selectedPhaseIndex, phases.length - 1);
   const currentWeekIndex = currentPlan.currentWeekIndex || 0;
+  const selectedPhase = phases[safeSelectedIdx] || phases[0];
 
-  const selectedPhase = phases[selectedPhaseIndex] || phases[0];
-
-  // Overall progress calculation
-  const totalWeeksAllPhases = phases.reduce((acc, p) => acc + p.durationWeeks, 0);
+  const totalWeeksAllPhases = phases.reduce(
+    (acc, p) => acc + Math.max(1, p.durationWeeks || 4),
+    0
+  );
   let completedWeeksAllPhases = 0;
-  for (let i = 0; i < currentPhaseIndex; i++) {
-    completedWeeksAllPhases += phases[i].durationWeeks;
+  for (let i = 0; i < safePhaseIdx; i++) {
+    completedWeeksAllPhases += Math.max(1, phases[i].durationWeeks || 4);
   }
   completedWeeksAllPhases += currentWeekIndex;
-  const overallProgress = totalWeeksAllPhases > 0 ? Math.round((completedWeeksAllPhases / totalWeeksAllPhases) * 100) : 0;
+  const overallProgress =
+    totalWeeksAllPhases > 0
+      ? Math.min(100, Math.round((completedWeeksAllPhases / totalWeeksAllPhases) * 100))
+      : 0;
+
+  const selectedPhaseProgress =
+    safeSelectedIdx < safePhaseIdx
+      ? 100
+      : safeSelectedIdx === safePhaseIdx
+        ? Math.min(
+            100,
+            Math.round(
+              (currentWeekIndex / Math.max(1, selectedPhase.durationWeeks || 4)) * 100
+            )
+          )
+        : 0;
+
+  const handleRepeatWeek = () => {
+    repeatWeek();
+    triggerToast(`Semana ${currentWeekIndex + 1} mantida para repetição e consolidação.`);
+  };
+
+  const handleAdvanceWeek = () => {
+    advanceWeek();
+    triggerToast(`Avançou para a Semana ${currentWeekIndex + 2}!`);
+  };
+
+  const handleAdvancePhase = () => {
+    const nextIdx = Math.min(phases.length - 1, safePhaseIdx + 1);
+    advancePhase();
+    setManualPhaseSelection(null);
+    triggerToast(`Fase ${nextIdx + 1} ativada no seu cronograma!`);
+  };
+
+  const handleRestartPhase = () => {
+    restartPhase();
+    triggerToast('Ciclo reiniciado na Semana 1.');
+  };
 
   return (
-    <div className="min-h-screen bg-background pb-32 overflow-x-hidden font-sans">
-      <header className="p-5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 flex justify-between items-center border-b border-surface-light pt-12">
-        <div className="flex items-center gap-4 flex-1 min-w-0">
-          <button onClick={() => navigate(-1)} className="w-12 h-12 shrink-0 flex items-center justify-center bg-text-primary/5 border border-surface-light rounded-full text-text-secondary hover:text-text-primary transition-all active:scale-95">
-            <ArrowLeft size={20} />
-          </button>
-          <div className="min-w-0 pr-2">
-            <h1 className="text-lg font-black text-text-primary tracking-wide truncate">{currentPlan.programName || "Treino Personalizado"}</h1>
-            <p className="text-[11px] font-black text-[#e57d3b] uppercase tracking-widest mt-0.5 truncate">{currentPlan.phaseName || "Evolução"}</p>
+    <div className="min-h-screen bg-background pb-28 overflow-x-hidden font-sans text-text-primary">
+      <header className="px-4 py-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
+        <div className="max-w-3xl mx-auto flex justify-between items-center gap-3">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(-1)}
+              aria-label="Voltar"
+              className="w-11 h-11 shrink-0 flex items-center justify-center bg-surface border border-surface-light rounded-xl text-text-secondary hover:text-text-primary transition-colors cursor-pointer"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base font-bold text-text-primary truncate">
+                {currentPlan.programName || 'Treino Personalizado'}
+              </h1>
+              <p className="text-xs text-neon-blue font-medium truncate">
+                {phases[safePhaseIdx]?.name || currentPlan.phaseName || 'Evolução'}
+              </p>
+            </div>
+          </div>
+
+          <div className="text-right shrink-0">
+            <span className="block text-[11px] text-text-secondary">Progresso</span>
+            <span className="text-base font-bold font-mono tabular-nums text-neon-blue">
+              {overallProgress}%
+            </span>
           </div>
         </div>
-        <CircularProgress progress={overallProgress} />
       </header>
 
-      <main className="px-4 max-w-xl mx-auto space-y-10 mt-4">
-        
-        {/* Fases do Treino Scroll Horizontal */}
-        <section>
-          <h3 className="text-[11px] font-black uppercase text-text-secondary tracking-widest mb-4">Fases do Treino</h3>
-          <div className="flex overflow-x-auto gap-3 pb-4 snap-x custom-scrollbar">
+      <main className="px-4 max-w-3xl mx-auto space-y-6 mt-4">
+        <AnimatePresence>
+          {actionToast && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-semibold flex items-center gap-2"
+            >
+              <CheckCircle2 size={15} />
+              <span>{actionToast}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Seletor de Fases */}
+        <section className="space-y-2.5">
+          <h2 className="text-xs font-semibold text-text-secondary">
+            Fases do programa
+          </h2>
+          <div className="flex overflow-x-auto gap-2.5 pb-1 hide-scrollbar snap-x">
             {phases.map((p, idx) => {
-              const isSelected = selectedPhaseIndex === idx;
-              const isCompleted = idx < currentPhaseIndex;
-              const isActive = idx === currentPhaseIndex;
+              const isSelected = safeSelectedIdx === idx;
+              const isCompleted = idx < safePhaseIdx;
+              const isActive = idx === safePhaseIdx;
 
               return (
                 <button
-                  key={idx}
+                  key={p.id || idx}
+                  type="button"
                   onClick={() => setSelectedPhaseIndex(idx)}
-                  className={`shrink-0 snap-start w-40 p-4 rounded-[20px] border transition-all text-left ${isSelected ? 'bg-surface border-[#e57d3b] shadow-[0_0_15px_rgba(229,125,59,0.1)]' : 'bg-surface border-surface-light opacity-70 hover:opacity-100 hover:border-text-primary/20'}`}
+                  className={`shrink-0 snap-start w-48 p-3.5 rounded-2xl border transition-colors text-left cursor-pointer ${
+                    isSelected
+                      ? 'bg-surface border-neon-blue'
+                      : 'bg-surface border-surface-light opacity-75 hover:opacity-100'
+                  }`}
                 >
-                  <div className="flex justify-between items-start mb-2">
-                    <span className={`text-sm font-black truncate pr-2 ${isSelected ? 'text-[#e57d3b]' : 'text-text-primary'}`}>{idx + 1}: {p.name.replace(/^Fase \d+:\s*/i, '')}</span>
-                    {isCompleted && <CheckCircle2 size={14} className="text-emerald-500 shrink-0" />}
-                    {isActive && <Flame size={14} className="text-[#e57d3b] shrink-0" />}
+                  <div className="flex justify-between items-center gap-2 mb-1">
+                    <span
+                      className={`text-sm font-bold truncate ${
+                        isSelected ? 'text-neon-blue' : 'text-text-primary'
+                      }`}
+                    >
+                      {idx + 1}. {p.name.replace(/^Fase \d+:\s*/i, '')}
+                    </span>
+                    {isCompleted && (
+                      <CheckCircle2 size={14} className="text-emerald-400 shrink-0" />
+                    )}
+                    {isActive && (
+                      <Flame size={14} className="text-neon-blue shrink-0" />
+                    )}
                   </div>
-                  <span className="text-[10px] font-bold text-text-secondary uppercase tracking-widest block">{p.durationWeeks} Semanas</span>
+                  <span className="text-xs font-mono tabular-nums text-text-secondary block">
+                    {p.durationWeeks} semanas
+                  </span>
                 </button>
-              )
+              );
             })}
           </div>
         </section>
 
-        {/* Detalhes da Fase Selecionada */}
-        <section>
-          <div className="flex justify-between items-center mb-4">
+        {/* Resumo da Fase Selecionada */}
+        <section className="bg-surface border border-surface-light rounded-2xl p-4 space-y-3">
+          <div className="flex justify-between items-start gap-3">
             <div>
-              <h2 className="text-xl font-black text-text-primary">Fase {selectedPhaseIndex + 1}: {selectedPhase.name.replace(/^Fase \d+:\s*/i, '')}</h2>
-              <p className="text-[11px] font-bold text-text-secondary uppercase tracking-widest mt-1">
-                {selectedPhaseIndex === currentPhaseIndex ? `${currentWeekIndex + 1} de ${selectedPhase.durationWeeks} Semanas` : `${selectedPhase.durationWeeks} Semanas`}
+              <h2 className="text-base font-bold text-text-primary">
+                Fase {safeSelectedIdx + 1}:{' '}
+                {selectedPhase.name.replace(/^Fase \d+:\s*/i, '')}
+              </h2>
+              <p className="text-xs font-mono tabular-nums text-text-secondary mt-0.5">
+                {safeSelectedIdx === safePhaseIdx
+                  ? `Semana ${currentWeekIndex + 1} de ${selectedPhase.durationWeeks}`
+                  : `${selectedPhase.durationWeeks} semanas`}
               </p>
             </div>
-            <button className="w-10 h-10 rounded-full bg-text-primary/5 flex items-center justify-center text-text-secondary hover:text-text-primary transition-colors">
-              <Info size={18} />
+            <button
+              type="button"
+              onClick={() => setShowPhaseInfo((prev) => !prev)}
+              aria-label="Informações da fase"
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
+                showPhaseInfo
+                  ? 'bg-neon-blue/15 border-neon-blue text-neon-blue'
+                  : 'bg-background border-surface-light text-text-secondary hover:text-text-primary'
+              }`}
+            >
+              <Info size={16} />
             </button>
           </div>
-          
-          <div className="h-1.5 bg-text-primary/5 rounded-full overflow-hidden w-full">
-             <div 
-               className="h-full bg-background rounded-full transition-all duration-1000"
-               style={{ width: selectedPhaseIndex < currentPhaseIndex ? '100%' : selectedPhaseIndex === currentPhaseIndex ? `${(currentWeekIndex / selectedPhase.durationWeeks) * 100}%` : '0%' }}
-             />
+
+          {showPhaseInfo && selectedPhase.description && (
+            <p className="text-xs text-text-secondary bg-background p-3 rounded-xl border border-surface-light leading-relaxed">
+              {selectedPhase.description}
+            </p>
+          )}
+
+          <div className="h-2 bg-background rounded-full overflow-hidden border border-surface-light">
+            <div
+              className="h-full bg-neon-blue rounded-full transition-all duration-500"
+              style={{ width: `${selectedPhaseProgress}%` }}
+            />
           </div>
         </section>
 
-        {/* Accordion de Semanas */}
-        <section className="space-y-4">
-          {Array.from({ length: selectedPhase.durationWeeks }).map((_, weekNum) => {
-            const isCompleted = selectedPhaseIndex < currentPhaseIndex || (selectedPhaseIndex === currentPhaseIndex && weekNum < currentWeekIndex);
-            const isActive = selectedPhaseIndex === currentPhaseIndex && weekNum === currentWeekIndex;
-            
+        {/* Semanas da Fase */}
+        <section className="space-y-3">
+          {Array.from({ length: Math.max(1, selectedPhase.durationWeeks || 4) }).map((_, weekNum) => {
+            const isCompleted =
+              safeSelectedIdx < safePhaseIdx ||
+              (safeSelectedIdx === safePhaseIdx && weekNum < currentWeekIndex);
+            const isActive =
+              safeSelectedIdx === safePhaseIdx && weekNum === currentWeekIndex;
+
             return (
-              <PhaseWeekItem 
-                key={weekNum}
+              <PhaseWeekItem
+                key={`${safeSelectedIdx}-${weekNum}`}
                 weekNum={weekNum + 1}
                 isCompleted={isCompleted}
                 isActive={isActive}
                 phase={selectedPhase}
-                phaseIndex={selectedPhaseIndex}
-                isLastWeek={weekNum === selectedPhase.durationWeeks - 1}
-                isLastPhase={selectedPhaseIndex === phases.length - 1}
-                advanceWeek={advanceWeek}
-                repeatWeek={repeatWeek}
-                advancePhase={advancePhase}
+                phaseIndex={safeSelectedIdx}
+                isLastWeek={weekNum === Math.max(1, selectedPhase.durationWeeks || 4) - 1}
+                isLastPhase={safeSelectedIdx === phases.length - 1}
+                advanceWeek={handleAdvanceWeek}
+                repeatWeek={handleRepeatWeek}
+                advancePhase={handleAdvancePhase}
+                restartPhase={handleRestartPhase}
                 workoutHistory={workoutHistory}
               />
             );
           })}
         </section>
-
       </main>
       <BottomNav />
     </div>
   );
 }
 
-function PhaseWeekItem({ 
-  weekNum, 
-  isCompleted, 
-  isActive, 
-  phase, 
+function PhaseWeekItem({
+  weekNum,
+  isCompleted,
+  isActive,
+  phase,
   phaseIndex,
   isLastWeek,
   isLastPhase,
-  advanceWeek, 
+  advanceWeek,
   repeatWeek,
   advancePhase,
-  workoutHistory
+  restartPhase,
+  workoutHistory,
 }: any) {
   const [expanded, setExpanded] = useState(isActive);
-  
-  const trainingDays = phase.schedule.filter((s: any) => !s.isRest);
-  const totalExercises = trainingDays.reduce((acc: number, d: any) => acc + (d.exercises?.length || 0), 0);
-  
-  const weekLogs = workoutHistory.filter((log: any) => log.phaseIndex === phaseIndex && log.weekIndex === (weekNum - 1));
+  const [prevIsActive, setPrevIsActive] = useState(isActive);
+
+  if (isActive !== prevIsActive) {
+    setPrevIsActive(isActive);
+    if (isActive) {
+      setExpanded(true);
+    }
+  }
+
+  const trainingDays = (phase.schedule || []).filter((s: any) => !s.isRest);
+  const totalExercises = trainingDays.reduce(
+    (acc: number, d: any) => acc + (d.exercises?.length || 0),
+    0
+  );
+
+  const weekLogs = workoutHistory.filter(
+    (log: any) => (log.phaseIndex || 0) === phaseIndex && (log.weekIndex || 0) === weekNum - 1
+  );
   const realWorkoutsCount = weekLogs.length;
-  
+
   return (
-    <div className={`bg-transparent rounded-2xl overflow-hidden transition-all duration-300 border-b border-surface-light`}>
-      <div 
+    <div className="bg-surface border border-surface-light rounded-2xl overflow-hidden">
+      <button
+        type="button"
         onClick={() => setExpanded(!expanded)}
-        className="py-3 cursor-pointer flex items-center justify-between group"
+        className="w-full p-4 flex items-center justify-between text-left cursor-pointer"
       >
-        <div className="flex items-center gap-3">
-          <h4 className={`text-base font-black ${isCompleted ? 'text-emerald-500' : isActive ? 'text-[#e57d3b]' : 'text-text-primary'}`}>Semana {weekNum}</h4>
-          {isActive && <Flame size={14} className="text-[#e57d3b]" />}
+        <div className="flex items-center gap-2.5">
+          <h4
+            className={`text-sm font-bold ${
+              isCompleted
+                ? 'text-emerald-400'
+                : isActive
+                  ? 'text-neon-blue'
+                  : 'text-text-primary'
+            }`}
+          >
+            Semana {weekNum}
+          </h4>
+          {isActive && <Flame size={14} className="text-neon-blue" />}
+          {isCompleted && <CheckCircle2 size={14} className="text-emerald-400" />}
         </div>
-        {expanded ? <ChevronUp size={20} className="text-text-secondary" /> : <ChevronDown size={20} className="text-text-secondary" />}
-      </div>
+        {expanded ? (
+          <ChevronUp size={18} className="text-text-secondary" />
+        ) : (
+          <ChevronDown size={18} className="text-text-secondary" />
+        )}
+      </button>
 
       <AnimatePresence>
         {expanded && (
-          <motion.div 
+          <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden"
+            className="overflow-hidden border-t border-surface-light"
           >
-            <div className="pb-6 pt-2">
-               
-               {/* Timeline of Days */}
-               <div className="relative pl-4 space-y-4 mb-4">
-                 {/* Timeline Line */}
-                 <div className="absolute left-[23px] top-4 bottom-4 w-px bg-text-primary/5" />
-                 
-                 {trainingDays.map((day: any, i: number) => {
-                   const isDayCompleted = isCompleted || (isActive && i < realWorkoutsCount);
-                   
-                   return (
-                     <div key={i} className="relative flex items-center gap-4 z-10">
-                       <div className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 border-2 ${isDayCompleted ? 'bg-emerald-500 border-emerald-500 text-black' : 'bg-background border-surface-light'}`}>
-                         {isDayCompleted && <Check size={10} strokeWidth={4} />}
-                       </div>
-                       
-                       <div className={`flex-1 bg-surface rounded-[20px] p-5 border transition-colors ${isDayCompleted ? 'border-emerald-500/20' : 'border-surface-light'}`}>
-                         <span className={`text-[10px] font-black uppercase tracking-widest mb-1 block ${isDayCompleted ? 'text-emerald-500/70' : 'text-[#e57d3b]'}`}>{day.dayName}</span>
-                         <div className="flex justify-between items-center">
-                           <h5 className="font-bold text-text-primary text-base">{day.focus}</h5>
-                           {isDayCompleted && <Check size={18} className="text-emerald-500" />}
-                         </div>
-                         <div className="flex items-center gap-4 mt-3">
-                           <span className="flex items-center gap-1.5 text-[10px] font-bold text-text-secondary uppercase tracking-widest">
-                             <Activity size={12} className={isDayCompleted ? 'text-emerald-500' : 'text-text-secondary'} /> {day.intensity || 'Média'}
-                           </span>
-                           <span className="flex items-center gap-1.5 text-[10px] font-bold text-text-secondary uppercase tracking-widest">
-                             <Clock size={12} className={isDayCompleted ? 'text-emerald-500' : 'text-text-secondary'} /> {(day.exercises?.length || 0) * 8} min
-                           </span>
-                           <span className="flex items-center gap-1.5 text-[10px] font-bold text-text-secondary uppercase tracking-widest">
-                             <Dumbbell size={12} className={isDayCompleted ? 'text-emerald-500' : 'text-text-secondary'} /> {day.exercises?.length || 0} ex
-                           </span>
-                         </div>
-                       </div>
-                     </div>
-                   );
-                 })}
-               </div>
+            <div className="p-4 space-y-4">
+              {/* Lista de dias */}
+              <div className="relative pl-4 space-y-2.5">
+                <div className="absolute left-[22px] top-4 bottom-4 w-px bg-surface-light" />
 
-               {/* Stats & Actions Box */}
-               <div className="bg-surface rounded-[24px] p-4 border border-surface-light shadow-lg">
-                 <div className="space-y-5 mb-4">
-                   <div className="flex justify-between items-center border-b border-surface-light pb-4">
-                     <span className="text-[11px] font-black uppercase text-text-secondary tracking-widest">Treinos</span>
-                     <span className="text-sm font-black text-text-primary">{isCompleted ? trainingDays.length : Math.min(realWorkoutsCount, trainingDays.length)} / {trainingDays.length}</span>
-                   </div>
-                   <div className="flex justify-between items-center border-b border-surface-light pb-4">
-                     <span className="text-[11px] font-black uppercase text-text-secondary tracking-widest">Exercícios</span>
-                     <span className="text-sm font-black text-text-primary">{totalExercises} totais</span>
-                   </div>
-                   <div className="flex justify-between items-center pb-1">
-                     <span className="text-[11px] font-black uppercase text-text-secondary tracking-widest">Volume (Kg)</span>
-                     <span className={`text-sm font-black ${isCompleted ? 'text-emerald-500' : 'text-[#e57d3b]'}`}>{weekLogs.reduce((acc: number, log: any) => acc + log.totalVolume, 0).toLocaleString() || '0'}</span>
-                   </div>
-                 </div>
+                {trainingDays.map((day: any, i: number) => {
+                  const isDayCompleted =
+                    isCompleted || (isActive && i < realWorkoutsCount);
 
-                 {isActive && (
-                   <div className="flex gap-3">
-                     <button onClick={repeatWeek} className="flex-1 py-3 bg-background border border-[#e57d3b]/30 rounded-[16px] text-[#e57d3b] font-black uppercase tracking-widest text-[10px] hover:bg-background/10 transition-all active:scale-95 text-center">
-                       Repetir Semana
-                     </button>
-                     {!isLastWeek ? (
-                       <button onClick={advanceWeek} className="flex-1 py-3 bg-background text-black rounded-[16px] font-black uppercase tracking-widest text-[10px] shadow-lg hover:bg-amber-400 transition-all active:scale-95 text-center">
-                         Próxima Semana
-                       </button>
-                     ) : !isLastPhase ? (
-                       <button onClick={advancePhase} className="flex-1 py-3 bg-background text-black rounded-[16px] font-black uppercase tracking-widest text-[10px] shadow-lg hover:bg-amber-400 transition-all active:scale-95 text-center">
-                         Avançar Fase
-                       </button>
-                     ) : (
-                       <button className="flex-1 py-3 bg-neon-purple text-black rounded-[16px] font-black uppercase tracking-widest text-[10px] shadow-lg hover:bg-fuchsia-400 transition-all active:scale-95 text-center">
-                         Finalizar Prog.
-                       </button>
-                     )}
-                   </div>
-                 )}
-                 {isCompleted && (
-                    <div className="flex justify-center">
-                        <span className="text-[10px] font-black text-emerald-500 uppercase tracking-widest flex items-center gap-2 bg-emerald-500/10 px-4 py-2 rounded-xl">
-                            <CheckCircle2 size={14} /> Semana Concluída
-                        </span>
+                  return (
+                    <div key={i} className="relative flex items-center gap-3 z-10">
+                      <div
+                        className={`w-3.5 h-3.5 rounded-full flex items-center justify-center shrink-0 border ${
+                          isDayCompleted
+                            ? 'bg-emerald-500 border-emerald-500 text-black'
+                            : 'bg-background border-surface-light'
+                        }`}
+                      >
+                        {isDayCompleted && <Check size={9} strokeWidth={4} />}
+                      </div>
+
+                      <div
+                        className={`flex-1 bg-background rounded-xl p-3 border ${
+                          isDayCompleted ? 'border-emerald-500/30' : 'border-surface-light'
+                        }`}
+                      >
+                        <div className="flex justify-between items-center gap-2">
+                          <div className="min-w-0">
+                            <span
+                              className={`text-[11px] font-semibold block ${
+                                isDayCompleted ? 'text-emerald-400' : 'text-neon-blue'
+                              }`}
+                            >
+                              {day.dayName}
+                            </span>
+                            <h5 className="font-bold text-text-primary text-sm truncate">
+                              {day.focus}
+                            </h5>
+                          </div>
+                          {isDayCompleted && (
+                            <Check size={16} className="text-emerald-400 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-[11px] text-text-secondary font-mono tabular-nums mt-1.5 flex items-center gap-2 flex-wrap">
+                          <span className="inline-flex items-center gap-1">
+                            <Activity size={11} /> {day.intensity || 'Média'}
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Clock size={11} /> {(day.exercises?.length || 0) * 8} min
+                          </span>
+                          <span>·</span>
+                          <span className="inline-flex items-center gap-1">
+                            <Dumbbell size={11} /> {day.exercises?.length || 0} exs
+                          </span>
+                        </p>
+                      </div>
                     </div>
-                 )}
-               </div>
+                  );
+                })}
+              </div>
 
+              {/* Métricas e Ações da Semana */}
+              <div className="bg-background rounded-xl p-3.5 border border-surface-light space-y-3">
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <span className="block text-[11px] text-text-secondary">Treinos</span>
+                    <span className="text-sm font-bold font-mono tabular-nums text-text-primary">
+                      {isCompleted
+                        ? trainingDays.length
+                        : Math.min(realWorkoutsCount, trainingDays.length)}
+                      /{trainingDays.length}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] text-text-secondary">
+                      Exercícios
+                    </span>
+                    <span className="text-sm font-bold font-mono tabular-nums text-text-primary">
+                      {totalExercises}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[11px] text-text-secondary">Volume</span>
+                    <span
+                      className={`text-sm font-bold font-mono tabular-nums ${
+                        isCompleted ? 'text-emerald-400' : 'text-neon-blue'
+                      }`}
+                    >
+                      {weekLogs
+                        .reduce((acc: number, log: any) => acc + (Number(log.totalVolume) || 0), 0)
+                        .toLocaleString('pt-BR')}{' '}
+                      kg
+                    </span>
+                  </div>
+                </div>
+
+                {isActive && (
+                  <div className="flex gap-2.5 pt-2 border-t border-surface-light">
+                    <button
+                      type="button"
+                      onClick={repeatWeek}
+                      className="flex-1 h-11 px-3 bg-surface border border-surface-light hover:border-neon-blue/40 rounded-xl text-text-primary font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw size={13} />
+                      <span>Repetir</span>
+                    </button>
+                    {!isLastWeek ? (
+                      <button
+                        type="button"
+                        onClick={advanceWeek}
+                        className="flex-[1.5] h-11 px-3 bg-neon-blue text-black rounded-xl font-bold text-xs hover:brightness-110 transition-all cursor-pointer"
+                      >
+                        Próxima Semana
+                      </button>
+                    ) : !isLastPhase ? (
+                      <button
+                        type="button"
+                        onClick={advancePhase}
+                        className="flex-[1.5] h-11 px-3 bg-neon-blue text-black rounded-xl font-bold text-xs hover:brightness-110 transition-all cursor-pointer"
+                      >
+                        Avançar Fase
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={restartPhase}
+                        className="flex-[1.5] h-11 px-3 bg-neon-blue text-black rounded-xl font-bold text-xs hover:brightness-110 transition-all cursor-pointer"
+                      >
+                        Reiniciar Ciclo
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {isCompleted && (
+                  <div className="flex justify-center pt-1">
+                    <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1.5">
+                      <CheckCircle2 size={14} /> Semana concluída
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </motion.div>
         )}

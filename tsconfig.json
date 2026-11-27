@@ -19,6 +19,7 @@
       }
     ],
     "baseUrl": ".",
+    "types": ["vite/client", "vite-plugin-pwa/client"],
     "paths": {
       "@/*": ["./*"]
     }

@@ -57,7 +57,7 @@ export const ExerciseMedia = ({
 
   const handleMediaError = () => {
     if (resolvedMedia?.url) {
-       console.error('Falhou ao carregar mídia, buscando fallback:', resolvedMedia.url, primarySearch);
+       console.warn('Falhou ao carregar mídia, buscando fallback:', resolvedMedia.url, primarySearch);
        
        // Track this failure so we don't try it again
        markMediaAsFailed(resolvedMedia.url);
@@ -118,6 +118,7 @@ export const ExerciseMedia = ({
         />
       ) : (
         <img
+          key={resolvedMedia.url}
           src={resolvedMedia.url}
           alt={primarySearch || exerciseNameOrId}
           className={`w-full h-full object-center transition-all duration-700 ${objectFitStyle} ${isLoading ? 'opacity-0 scale-95' : 'opacity-100 scale-100'} absolute top-0 left-0`}

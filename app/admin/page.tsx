@@ -2,14 +2,13 @@
 
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-
 import { auth, db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
-import { useAppStore } from '@/lib/store';
-import { Shield, Loader2, ArrowLeft } from 'lucide-react';
+import { ADMIN_EMAIL } from '@/lib/admin';
+import { useSystemStore } from '@/lib/systemStore';
+import { Shield, Loader2, ArrowLeft, Menu, X, AlertTriangle } from 'lucide-react';
 import { ADMIN_TABS } from '@/components/admin/AdminConfig';
 
-// Import components
 import AdminOverview from '@/components/admin/AdminOverview';
 import AdminUsers from '@/components/admin/AdminUsers';
 import AdminFeedbacks from '@/components/admin/AdminFeedbacks';
@@ -22,9 +21,10 @@ import AdminSettings from '@/components/admin/AdminSettings';
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const { profile } = useAppStore();
+  const { maintenance } = useSystemStore();
   const [isAdmin, setIsAdmin] = useState(false);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -37,15 +37,15 @@ export default function AdminDashboard() {
       try {
         const docSnap = await getDoc(doc(db, 'profiles', user.uid));
         const data = docSnap.exists() ? docSnap.data() : null;
-        
-        if (user.email === 'lestek.sup@gmail.com' || (data?.role === 'admin')) {
+
+        if (user.email === ADMIN_EMAIL || data?.role === 'admin') {
           setIsAdmin(true);
           setLoading(false);
         } else {
           navigate('/dashboard');
         }
       } catch (error) {
-        console.error("Error checking admin status:", error);
+        console.error('Error checking admin status:', error);
         navigate('/dashboard');
       }
     });
@@ -55,73 +55,150 @@ export default function AdminDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center text-text-primary">
-        <Loader2 className="animate-spin text-neon-blue mb-4" size={32} />
-        <p className="text-text-secondary uppercase tracking-widest text-xs">Verificando Credenciais...</p>
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center text-text-primary gap-3">
+        <Loader2 className="animate-spin text-neon-blue" size={28} />
+        <p className="text-text-secondary text-xs font-medium">Verificando acesso administrativo...</p>
       </div>
     );
   }
 
   if (!isAdmin) return null;
 
+  const currentTabInfo = ADMIN_TABS.find((t) => t.id === activeTab);
+
   const renderContent = () => {
     switch (activeTab) {
-      case 'dashboard': return <AdminOverview />;
-      case 'users': return <AdminUsers />;
-      case 'plans': return <AdminPlans />;
-      case 'feedback': return <AdminFeedbacks />;
-      case 'database': return <AdminDatabase />;
-      case 'ai': return <AdminAI />;
-      case 'notifications': return <AdminNotifications />;
-      case 'logs': return <AdminLogs />;
-      case 'settings': return <AdminSettings />;
-      default: return (
-        <div className="flex flex-col items-center justify-center p-12 text-center border-2 border-dashed border-text-primary/10 rounded-2xl">
-          <p className="text-text-secondary">Módulo &quot;{activeTab}&quot; em desenvolvimento.</p>
-        </div>
-      );
+      case 'dashboard':
+        return <AdminOverview />;
+      case 'users':
+        return <AdminUsers />;
+      case 'plans':
+        return <AdminPlans />;
+      case 'feedback':
+        return <AdminFeedbacks />;
+      case 'database':
+        return <AdminDatabase />;
+      case 'ai':
+        return <AdminAI />;
+      case 'notifications':
+        return <AdminNotifications />;
+      case 'logs':
+        return <AdminLogs />;
+      case 'settings':
+        return <AdminSettings />;
+      default:
+        return (
+          <div className="p-10 text-center border border-surface-light rounded-xl bg-surface">
+            <p className="text-text-secondary text-sm">Módulo indisponível.</p>
+          </div>
+        );
     }
+  };
+
+  const handleSelectTab = (tabId: string) => {
+    setActiveTab(tabId);
+    setMobileMenuOpen(false);
   };
 
   return (
     <div className="min-h-screen bg-background text-text-primary flex flex-col md:flex-row">
-      {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-surface border-r border-surface-light flex-shrink-0 flex flex-col">
-        <div className="p-6 border-b border-surface-light flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Shield className="text-neon-blue drop-shadow-[0_0_8px_rgba(0,240,255,0.5)]" size={24} />
-            <h1 className="text-lg font-black font-display tracking-tight text-text-primary leading-none">EVOLUX<br/><span className="text-[10px] text-neon-blue tracking-widest font-normal uppercase">Command</span></h1>
-          </div>
-          <button onClick={() => navigate('/dashboard')} className="md:hidden p-2 text-text-secondary hover:text-text-primary">
-            <ArrowLeft size={20} />
+      {/* Mobile Header */}
+      <header className="md:hidden sticky top-0 z-40 h-14 bg-surface border-b border-surface-light px-4 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="p-2 rounded-lg text-text-secondary hover:text-text-primary hover:bg-background transition-colors shrink-0"
+            aria-label="Abrir menu admin"
+          >
+            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
+          <span className="text-sm font-bold text-text-primary truncate">
+            {currentTabInfo?.label || 'Admin'}
+          </span>
         </div>
-        
-        <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-1">
-          {ADMIN_TABS.map(tab => {
+        <button
+          onClick={() => navigate('/dashboard')}
+          className="px-3 py-1.5 rounded-lg border border-surface-light text-xs font-semibold text-text-secondary hover:text-text-primary flex items-center gap-1.5 whitespace-nowrap shrink-0"
+        >
+          <ArrowLeft size={14} /> App
+        </button>
+      </header>
+
+      {/* Mobile Drawer Nav */}
+      {mobileMenuOpen && (
+        <div className="md:hidden fixed inset-0 z-50 bg-black/70 flex">
+          <div className="w-64 max-w-[82vw] bg-surface border-r border-surface-light flex flex-col h-full">
+            <div className="h-14 px-4 border-b border-surface-light flex items-center justify-between">
+              <span className="font-bold font-display text-sm flex items-center gap-2 whitespace-nowrap">
+                <Shield className="text-neon-blue" size={16} /> Evolux Admin
+              </span>
+              <button
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-1.5 text-text-secondary hover:text-text-primary"
+                aria-label="Fechar menu"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+              {ADMIN_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => handleSelectTab(tab.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                      isActive
+                        ? 'bg-neon-blue/10 text-neon-blue font-semibold'
+                        : 'text-text-secondary hover:bg-text-primary/5 hover:text-text-primary'
+                    }`}
+                  >
+                    <Icon size={16} className="shrink-0" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+          <div className="flex-1" onClick={() => setMobileMenuOpen(false)} />
+        </div>
+      )}
+
+      {/* Desktop Sidebar (240px) */}
+      <aside className="hidden md:flex w-60 bg-surface border-r border-surface-light flex-shrink-0 flex-col md:h-screen md:sticky md:top-0">
+        <div className="h-14 px-5 border-b border-surface-light flex items-center gap-2.5">
+          <Shield className="text-neon-blue shrink-0" size={18} />
+          <span className="font-bold font-display text-sm tracking-tight text-text-primary whitespace-nowrap">
+            Evolux Admin
+          </span>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-0.5">
+          {ADMIN_TABS.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
-                  isActive 
-                    ? 'bg-neon-blue/10 text-neon-blue border border-neon-blue/20' 
-                    : 'text-text-secondary hover:bg-text-primary/5 hover:text-text-primary border border-transparent'
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] transition-colors whitespace-nowrap ${
+                  isActive
+                    ? 'bg-neon-blue/10 text-neon-blue font-semibold'
+                    : 'text-text-secondary hover:bg-text-primary/5 hover:text-text-primary font-medium'
                 }`}
               >
-                <Icon size={18} className={isActive ? 'text-neon-blue' : 'text-text-secondary'} />
-                {tab.label}
+                <Icon size={16} className="shrink-0" />
+                <span>{tab.label}</span>
               </button>
-            )
+            );
           })}
         </nav>
-        
-        <div className="p-4 border-t border-surface-light">
-          <button 
+
+        <div className="p-3 border-t border-surface-light">
+          <button
             onClick={() => navigate('/dashboard')}
-            className="w-full flex items-center justify-center gap-2 py-2 text-xs font-bold uppercase tracking-widest text-text-secondary hover:text-text-primary transition-colors"
+            className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg border border-surface-light text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-background transition-colors whitespace-nowrap"
           >
             <ArrowLeft size={14} /> Voltar ao App
           </button>
@@ -129,11 +206,42 @@ export default function AdminDashboard() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 h-screen overflow-y-auto p-4 md:p-8 bg-background">
-        <div className="max-w-6xl mx-auto">
-          {renderContent()}
+      <div className="flex-1 min-w-0 flex flex-col bg-background">
+        <div className="hidden md:flex h-14 border-b border-surface-light px-8 items-center justify-between gap-4 bg-background">
+          <div className="flex items-center gap-2 text-xs text-text-secondary">
+            <span>Admin</span>
+            <span aria-hidden="true">/</span>
+            <span className="font-semibold text-text-primary">{currentTabInfo?.label || 'Painel'}</span>
+          </div>
+          {maintenance && (
+            <button
+              onClick={() => setActiveTab('settings')}
+              className="flex items-center gap-1.5 text-xs font-semibold text-amber-400 hover:text-amber-300 transition-colors whitespace-nowrap"
+            >
+              <AlertTriangle size={14} /> Modo manutenção ativo
+            </button>
+          )}
         </div>
-      </main>
+
+        <main className="flex-1 p-4 md:p-8 pb-20">
+          <div className="max-w-6xl mx-auto space-y-6">
+            {maintenance && (
+              <div className="md:hidden flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs">
+                <span className="flex items-center gap-2">
+                  <AlertTriangle size={14} className="shrink-0" />
+                  Modo manutenção ativo
+                </span>
+                {activeTab !== 'settings' && (
+                  <button onClick={() => setActiveTab('settings')} className="underline font-semibold whitespace-nowrap">
+                    Configurar
+                  </button>
+                )}
+              </div>
+            )}
+            {renderContent()}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }

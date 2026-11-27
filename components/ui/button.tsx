@@ -5,16 +5,16 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap rounded-xl text-sm font-bold ring-offset-background transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-blue focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] cursor-pointer",
+  "inline-flex items-center justify-center whitespace-nowrap rounded-xl text-sm font-semibold ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-neon-blue focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98] cursor-pointer",
   {
     variants: {
       variant: {
         default:
-          "bg-neon-blue text-black font-black shadow-[0_4px_20px_rgba(0,210,255,0.25)] hover:brightness-110",
+          "bg-neon-blue text-black font-bold hover:brightness-110",
         destructive:
-          "bg-red-500 text-white hover:bg-red-600 shadow-[0_4px_15px_rgba(239,68,68,0.25)]",
+          "bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white",
         outline:
-          "border border-surface-light bg-background/60 text-text-primary hover:bg-surface-light hover:border-neon-blue/40",
+          "border border-surface-light bg-background text-text-primary hover:border-neon-blue/40 hover:text-neon-blue",
         secondary:
           "bg-surface text-text-primary border border-surface-light hover:bg-surface-light",
         ghost:
@@ -22,10 +22,10 @@ const buttonVariants = cva(
         link: "text-neon-blue underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-4 py-2",
-        sm: "h-9 rounded-xl px-3 text-xs",
-        lg: "h-11 rounded-2xl px-8",
-        icon: "h-10 w-10",
+        default: "h-11 px-4 py-2",
+        sm: "h-9 rounded-lg px-3 text-xs",
+        lg: "h-12 rounded-xl px-6",
+        icon: "h-11 w-11",
       },
     },
     defaultVariants: {

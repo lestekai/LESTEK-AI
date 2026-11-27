@@ -78,6 +78,7 @@ export interface ExerciseDefinition {
   advancedTechnique?: string; 
   supersetGroup?: string; 
   description?: string;
+  commonErrors?: string[];
   rest?: string;
   tempo?: string;
   rir?: string;
@@ -163,6 +164,7 @@ export interface WorkoutSettings {
 
 export interface ActiveWorkoutSession {
   dayIndex?: number;
+  dateKey?: string;
   isFree?: boolean;
   activeExerciseIndex: number;
   completedSetsMap: Record<number, number[]>;
@@ -171,6 +173,140 @@ export interface ActiveWorkoutSession {
   isResting: boolean;
   techniqueState: any; 
   startTime: number;
+}
+
+const STORE_CANONICAL_WEEKDAYS = [
+  'Segunda-feira',
+  'Terça-feira',
+  'Quarta-feira',
+  'Quinta-feira',
+  'Sexta-feira',
+  'Sábado',
+  'Domingo',
+] as const;
+
+const STORE_WEEKDAY_TOKENS: { idx: number; tokens: string[] }[] = [
+  { idx: 0, tokens: ['segunda', 'seg'] },
+  { idx: 1, tokens: ['terca', 'ter'] },
+  { idx: 2, tokens: ['quarta', 'qua'] },
+  { idx: 3, tokens: ['quinta', 'qui'] },
+  { idx: 4, tokens: ['sexta', 'sex'] },
+  { idx: 5, tokens: ['sabado', 'sab'] },
+  { idx: 6, tokens: ['domingo', 'dom'] },
+];
+
+function detectWeekdaySlot(dayName: unknown): number | null {
+  const norm = String(dayName || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+  if (!norm) return null;
+  for (const entry of STORE_WEEKDAY_TOKENS) {
+    if (entry.tokens.some((t) => norm === t || norm.startsWith(`${t} `) || norm.startsWith(`${t}-`))) {
+      return entry.idx;
+    }
+  }
+  return null;
+}
+
+export function normalizeScheduleToWeek(rawSchedule: any[]): WorkoutDayPlan[] {
+  const emptyWeek: WorkoutDayPlan[] = STORE_CANONICAL_WEEKDAYS.map((dayName) => ({
+    dayName,
+    focus: 'Descanso',
+    isRest: true,
+    warmup: [],
+    exercises: [],
+    cooldown: [],
+    intensity: 'Leve',
+  }));
+
+  if (!Array.isArray(rawSchedule) || rawSchedule.length === 0) {
+    return emptyWeek;
+  }
+
+  const slots: (WorkoutDayPlan | null)[] = new Array(7).fill(null);
+  const unplaced: WorkoutDayPlan[] = [];
+
+  for (const rawDay of rawSchedule) {
+    if (!rawDay || typeof rawDay !== 'object') continue;
+    const dayObj: WorkoutDayPlan = {
+      dayName: rawDay.dayName || 'Treino',
+      focus: rawDay.isRest ? 'Descanso' : rawDay.focus || 'Treino do Dia',
+      isRest: Boolean(rawDay.isRest) || !Array.isArray(rawDay.exercises) || rawDay.exercises.length === 0,
+      warmup: Array.isArray(rawDay.warmup) ? rawDay.warmup : [],
+      exercises: Array.isArray(rawDay.exercises) ? rawDay.exercises : [],
+      cooldown: Array.isArray(rawDay.cooldown) ? rawDay.cooldown : [],
+      intensity: rawDay.intensity || (rawDay.isRest ? 'Leve' : 'Média'),
+    };
+    const slotIdx = detectWeekdaySlot(dayObj.dayName);
+    if (slotIdx !== null && slots[slotIdx] === null) {
+      slots[slotIdx] = { ...dayObj, dayName: STORE_CANONICAL_WEEKDAYS[slotIdx] };
+    } else {
+      unplaced.push(dayObj);
+    }
+  }
+
+  for (const dayObj of unplaced) {
+    const freeIdx = slots.findIndex((s) => s === null);
+    if (freeIdx === -1) break;
+    slots[freeIdx] = { ...dayObj, dayName: STORE_CANONICAL_WEEKDAYS[freeIdx] };
+  }
+
+  return slots.map((s, idx) => s ?? emptyWeek[idx]);
+}
+
+export function normalizeWorkoutPlan(raw: any): WorkoutPlan {
+  const id = raw?.id || `plan_${Date.now()}`;
+  const programName = raw?.programName || raw?.phaseName || 'Programa de Treino';
+  const normalizedPhases: WorkoutPhaseDef[] | undefined = Array.isArray(raw?.phases) && raw.phases.length > 0
+    ? raw.phases.map((ph: any, idx: number) => ({
+        id: ph?.id || `fase_${idx + 1}`,
+        name: ph?.name || `Fase ${idx + 1}`,
+        description: ph?.description || raw?.planPromptDescription || 'Ciclo progressivo de treino.',
+        durationWeeks: Math.max(1, Number(ph?.durationWeeks) || 4),
+        progressionType: ph?.progressionType,
+        schedule: normalizeScheduleToWeek(Array.isArray(ph?.schedule) ? ph.schedule : raw?.schedule || []),
+      }))
+    : undefined;
+
+  const pIdx = Math.min(
+    Math.max(0, Number(raw?.currentPhaseIndex) || 0),
+    Math.max(0, (normalizedPhases?.length || 1) - 1)
+  );
+
+  const canonicalSchedule = normalizedPhases?.[pIdx]?.schedule
+    || normalizeScheduleToWeek(Array.isArray(raw?.schedule) ? raw.schedule : []);
+
+  const fallbackPhase: WorkoutPhaseDef = {
+    id: raw?.phaseId || 'fase_1',
+    name: raw?.phaseName || programName,
+    description: raw?.planPromptDescription || 'Ciclo progressivo de treino.',
+    durationWeeks: Math.max(1, Number(raw?.durationWeeks) || 4),
+    schedule: canonicalSchedule,
+  };
+
+  const finalPhases = normalizedPhases || [fallbackPhase];
+  const activePhase = finalPhases[pIdx] || finalPhases[0];
+  const wIdx = Math.min(
+    Math.max(0, Number(raw?.currentWeekIndex) || 0),
+    Math.max(0, (activePhase?.durationWeeks || 4) - 1)
+  );
+
+  return {
+    ...raw,
+    id,
+    generatedAt: raw?.generatedAt || new Date().toISOString(),
+    programName,
+    phaseId: activePhase.id,
+    phaseName: activePhase.name,
+    planPromptDescription: raw?.planPromptDescription || activePhase.description,
+    schedule: canonicalSchedule,
+    phases: finalPhases,
+    currentPhaseIndex: pIdx,
+    currentWeekIndex: wIdx,
+    dateOverrides: raw?.dateOverrides || {},
+  };
 }
 
 interface WorkoutState {
@@ -394,42 +530,63 @@ export const useWorkoutStore = create<WorkoutState>()(
       })),
 
       advanceWeek: () => set((state) => {
-        if (!state.currentPlan || !state.currentPlan.phases) return state;
+        if (!state.currentPlan) return state;
         const plan = state.currentPlan;
-        const phaseIdx = plan.currentPhaseIndex || 0;
-        const phase = plan.phases[phaseIdx];
+        const phases = plan.phases && plan.phases.length > 0
+          ? plan.phases
+          : [{
+              id: plan.phaseId || 'fase_1',
+              name: plan.phaseName || plan.programName || 'Fase 1',
+              description: plan.planPromptDescription || 'Ciclo de evolução.',
+              durationWeeks: 4,
+              schedule: plan.schedule || [],
+            }];
+        const phaseIdx = Math.min(plan.currentPhaseIndex || 0, phases.length - 1);
+        const phase = phases[phaseIdx];
         const weekIdx = plan.currentWeekIndex || 0;
 
-        if (weekIdx + 1 < phase.durationWeeks) {
-          return { currentPlan: { ...plan, currentWeekIndex: weekIdx + 1 } };
-        } else {
-          // If no more weeks, maybe we wait for user to manually advance phase?
-          // Or we auto-advance? The requirement says "Avançar Semana" and "Finalizar Fase" are actions.
-          // Let's just clamp it or auto-advance. Let's clamp so user explicitly finishes phase.
-          return state; 
+        if (phase && weekIdx + 1 < phase.durationWeeks) {
+          return {
+            currentPlan: {
+              ...plan,
+              phases,
+              currentPhaseIndex: phaseIdx,
+              currentWeekIndex: weekIdx + 1,
+            },
+          };
         }
-      }),
-
-      repeatWeek: () => set((state) => {
-        // Just logs it? No, it just means they do the same week again. We don't need to change indices, just maybe clear the logs for this week if we tracked them, but we track by date.
-        // Actually, just keep currentWeekIndex as is.
         return state;
       }),
 
+      repeatWeek: () => set((state) => {
+        if (!state.currentPlan) return state;
+        return {
+          currentPlan: {
+            ...state.currentPlan,
+            currentWeekIndex: state.currentPlan.currentWeekIndex || 0,
+          },
+        };
+      }),
+
       advancePhase: () => set((state) => {
-        if (!state.currentPlan || !state.currentPlan.phases) return state;
+        if (!state.currentPlan || !state.currentPlan.phases || state.currentPlan.phases.length === 0) {
+          return state;
+        }
         const plan = state.currentPlan;
+        const phases = plan.phases!;
         const phaseIdx = plan.currentPhaseIndex || 0;
 
-        if (phaseIdx + 1 < plan.phases.length) {
-          const nextPhase = plan.phases[phaseIdx + 1];
-          return { 
-            currentPlan: { 
-              ...plan, 
-              currentPhaseIndex: phaseIdx + 1, 
+        if (phaseIdx + 1 < phases.length) {
+          const nextPhase = phases[phaseIdx + 1];
+          return {
+            currentPlan: {
+              ...plan,
+              currentPhaseIndex: phaseIdx + 1,
               currentWeekIndex: 0,
-              schedule: nextPhase.schedule // Update the active schedule
-            } 
+              phaseId: nextPhase.id,
+              phaseName: nextPhase.name,
+              schedule: nextPhase.schedule,
+            },
           };
         }
         return state;
@@ -437,11 +594,11 @@ export const useWorkoutStore = create<WorkoutState>()(
 
       restartPhase: () => set((state) => {
         if (!state.currentPlan) return state;
-        return { 
-          currentPlan: { 
-            ...state.currentPlan, 
-            currentWeekIndex: 0 
-          } 
+        return {
+          currentPlan: {
+            ...state.currentPlan,
+            currentWeekIndex: 0,
+          },
         };
       })
     }),

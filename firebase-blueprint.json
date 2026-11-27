@@ -2,19 +2,39 @@
   "entities": {
     "profile": {
       "title": "Profile",
-      "description": "User profile data",
+      "description": "User profile data without plaintext passwords",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "name": { "type": "string" },
         "username": { "type": "string" },
         "email": { "type": "string" },
-        "role": { "type": "string", "enum": ["user", "admin"] },
-        "status": { "type": "string", "enum": ["active", "banned"] },
+        "phone": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "moderator", "admin"] },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended", "banned"] },
+        "xp": { "type": "number" },
+        "avatar_level": { "type": "number" },
+        "streak": { "type": "number" },
+        "total_tasks_completed": { "type": "number" },
+        "isOnboarded": { "type": "boolean" },
+        "plan": { "type": "string", "enum": ["base", "orbit", "nova", "infinite"] },
         "equipped_cosmetics": { "type": "object" },
-        "created_at": { "type": "string" }
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
       },
-      "required": ["id"]
+      "required": ["id", "name", "username", "email", "role", "status"]
+    },
+    "system_settings": {
+      "title": "System Settings",
+      "description": "Global application settings, maintenance mode and feature flags",
+      "type": "object",
+      "properties": {
+        "maintenance": { "type": "boolean" },
+        "version": { "type": "string" },
+        "features": { "type": "object" },
+        "updated_at": { "type": "string" }
+      },
+      "required": ["maintenance", "version", "features"]
     },
     "task": {
       "title": "Task",
@@ -25,30 +45,36 @@
         "user_id": { "type": "string" },
         "title": { "type": "string" },
         "created_at": { "type": "string" }
-      }
+      },
+      "required": ["user_id", "title"]
     },
     "feedback": {
       "title": "Feedback",
-      "description": "User feedback",
+      "description": "User feedback or support report",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "user_id": { "type": "string" },
+        "category": { "type": "string" },
         "message": { "type": "string" },
-        "status": { "type": "string" },
+        "status": { "type": "string", "enum": ["aberto", "pending", "resolvido", "ignorado"] },
         "created_at": { "type": "string" }
-      }
+      },
+      "required": ["user_id", "message", "status"]
     },
     "admin_log": {
       "title": "Admin Log",
-      "description": "Admin actions log",
+      "description": "Admin audit action log",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "user_id": { "type": "string" },
-        "action": { "type": "string" },
+        "action_type": { "type": "string" },
+        "target_id": { "type": "string" },
+        "details": { "type": "object" },
         "created_at": { "type": "string" }
-      }
+      },
+      "required": ["user_id", "action_type", "created_at"]
     },
     "ai_history": {
       "title": "AI History",
@@ -68,9 +94,26 @@
       "properties": {
         "id": { "type": "string" },
         "user_id": { "type": "string" },
-        "name": { "type": "string" },
-        "created_at": { "type": "string" }
-      }
+        "programName": { "type": "string" },
+        "generatedAt": { "type": "string" }
+      },
+      "required": ["user_id"]
+    },
+    "workout_generation_request": {
+      "title": "Workout Generation Request",
+      "description": "Async AI/manual workout generation job status",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "processing", "completed", "failed"] },
+        "mode": { "type": "string" },
+        "workoutId": { "type": "string" },
+        "error": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "completedAt": { "type": "string" }
+      },
+      "required": ["user_id", "status"]
     },
     "workout_history": {
       "title": "Workout History",
@@ -90,7 +133,8 @@
       "properties": {
         "id": { "type": "string" },
         "user_id": { "type": "string" },
-        "memory": { "type": "string" },
+        "questionnaire_data": { "type": "object" },
+        "preferences": { "type": "object" },
         "created_at": { "type": "string" }
       }
     },
@@ -118,20 +162,28 @@
     },
     "notification": {
       "title": "Notification",
-      "description": "System notification",
+      "description": "System notification delivered to users",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "user_id": { "type": "string" },
+        "title": { "type": "string" },
         "message": { "type": "string" },
+        "type": { "type": "string" },
+        "broadcast_id": { "type": "string" },
         "created_at": { "type": "string" }
-      }
+      },
+      "required": ["user_id", "title", "message", "created_at"]
     }
   },
   "firestore": {
     "profiles/{userId}": {
       "schema": { "$ref": "#/entities/profile" },
       "description": "User profiles"
+    },
+    "system/{settingId}": {
+      "schema": { "$ref": "#/entities/system_settings" },
+      "description": "Global application settings and feature flags"
     },
     "tasks/{taskId}": {
       "schema": { "$ref": "#/entities/task" },
@@ -152,6 +204,10 @@
     "workouts/{workoutId}": {
       "schema": { "$ref": "#/entities/workout" },
       "description": "Workouts"
+    },
+    "workout_generation_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/workout_generation_request" },
+      "description": "Workout generation requests"
     },
     "workout_history/{historyId}": {
       "schema": { "$ref": "#/entities/workout_history" },
