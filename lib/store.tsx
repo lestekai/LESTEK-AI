@@ -7,6 +7,7 @@ import { getUserEntitlements } from './plans';
 import type {
   LocalNotificationItem,
   NotificationPreferences,
+  OnboardingDraft,
   OnboardingProfile,
 } from './onboarding';
 
@@ -140,13 +141,17 @@ export type UserProfile = {
   id?: string;
   ai_personality?: string;
   onboardingProfile?: OnboardingProfile;
+  onboardingDraft?: OnboardingDraft | null;
   notificationPreferences?: NotificationPreferences;
+  hasSeenTutorial?: boolean;
+  createdAt?: string;
 };
 
 interface AppState {
   profile: UserProfile | null;
   tasks: Task[];
   localNotifications: LocalNotificationItem[];
+  readNotificationIds: string[];
 
   goals: Goal[];
   transactions: Transaction[];
@@ -174,6 +179,10 @@ interface AppState {
   addLocalNotification: (
     item: Omit<LocalNotificationItem, 'id' | 'created_at' | 'read'>
   ) => void;
+  setReadNotificationIds: (ids: string[]) => void;
+  markLocalNotificationRead: (id: string) => void;
+  markRemoteNotificationRead: (id: string) => void;
+  markAllNotificationsRead: (remoteIds?: string[]) => void;
   markAllLocalNotificationsRead: () => void;
   updateNotificationPreferences: (
     prefs: Partial<NotificationPreferences>
@@ -195,6 +204,9 @@ interface AppState {
   syncUnlockedProgression: (unlockedAchievements: string[], unlockedCosmetics: string[]) => void;
   setProfile: (profile: UserProfile | null) => void;
   updateProfile: (updates: Partial<UserProfile>) => void;
+  markTutorialSeen: () => void;
+  notificationPromptResolved: boolean;
+  resolveNotificationPrompt: () => void;
   showPremiumModal: (message?: string) => void;
   hidePremiumModal: () => void;
   zoomLevel: number;
@@ -246,6 +258,7 @@ export const useAppStore = create<AppState>()(
       profile: null,
       tasks: [],
       localNotifications: [],
+      readNotificationIds: [],
 
       goals: [],
       transactions: [],
@@ -258,6 +271,7 @@ export const useAppStore = create<AppState>()(
 
       premiumModalOpen: false,
       premiumModalMessage: '',
+      notificationPromptResolved: false,
       zoomLevel: 90,
       hasAppliedMobileZoomDefault: true,
       isElderlyMode: true,
@@ -312,8 +326,10 @@ export const useAppStore = create<AppState>()(
               armadura: 'tex_carbon',
               olhos: 'eye_blue',
             },
-            isOnboarded: false
-          }
+            isOnboarded: false,
+            hasSeenTutorial: false,
+          },
+          notificationPromptResolved: false,
         });
       },
 
@@ -408,6 +424,7 @@ export const useAppStore = create<AppState>()(
         profile: null,
         tasks: [],
         localNotifications: [],
+        readNotificationIds: [],
         goals: [],
         transactions: [],
         financeCards: [],
@@ -415,6 +432,7 @@ export const useAppStore = create<AppState>()(
         financeBoxes: [],
         financeRecurring: [],
         paidRecurringMonths: {},
+        notificationPromptResolved: false,
       }),
 
       setProfile: (profile) => set({ profile }),
@@ -422,6 +440,12 @@ export const useAppStore = create<AppState>()(
       updateProfile: (updates) => set((state) => ({
         profile: state.profile ? { ...state.profile, ...updates } : null
       })),
+
+      markTutorialSeen: () => set((state) => ({
+        profile: state.profile ? { ...state.profile, hasSeenTutorial: true } : null
+      })),
+
+      resolveNotificationPrompt: () => set({ notificationPromptResolved: true }),
 
       setLocalNotifications: (localNotifications) =>
         set({ localNotifications: (localNotifications || []).slice(0, 25) }),
@@ -437,6 +461,37 @@ export const useAppStore = create<AppState>()(
             },
             ...state.localNotifications,
           ].slice(0, 25),
+        })),
+
+      setReadNotificationIds: (ids) =>
+        set({
+          readNotificationIds: Array.from(new Set((ids || []).filter(Boolean))).slice(-200),
+        }),
+
+      markLocalNotificationRead: (id) =>
+        set((state) => ({
+          localNotifications: state.localNotifications.map((n) =>
+            n.id === id ? { ...n, read: true } : n
+          ),
+        })),
+
+      markRemoteNotificationRead: (id) =>
+        set((state) => {
+          if (!id || state.readNotificationIds.includes(id)) return state;
+          return {
+            readNotificationIds: [...state.readNotificationIds, id].slice(-200),
+          };
+        }),
+
+      markAllNotificationsRead: (remoteIds = []) =>
+        set((state) => ({
+          localNotifications: state.localNotifications.map((n) => ({
+            ...n,
+            read: true,
+          })),
+          readNotificationIds: Array.from(
+            new Set([...state.readNotificationIds, ...(remoteIds || []).filter(Boolean)])
+          ).slice(-200),
         })),
 
       markAllLocalNotificationsRead: () =>
@@ -505,9 +560,11 @@ export const useAppStore = create<AppState>()(
                 ai_personality: options?.aiPersonality ?? state.profile.ai_personality,
                 onboardingProfile:
                   options?.onboardingProfile ?? state.profile.onboardingProfile,
+                onboardingDraft: undefined,
                 notificationPreferences:
                   options?.notificationPreferences ??
                   state.profile.notificationPreferences,
+                hasSeenTutorial: state.profile.hasSeenTutorial ?? false,
               }
             : null,
           tasks: [...state.tasks, ...uniqueNewTasks],

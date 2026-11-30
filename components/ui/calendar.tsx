@@ -1069,7 +1069,7 @@ export function CalendarDayEditorModal({
   return createPortal(
     <div className="fixed inset-0 z-[120] bg-background flex flex-col font-sans text-text-primary">
       {/* Compact Sticky Header */}
-      <div className="flex-shrink-0 border-b border-surface-light bg-surface px-4 sm:px-6 py-4">
+      <div className="flex-shrink-0 border-b border-surface-light bg-surface px-safe-4 sm:px-6 pt-safe-4 pb-4">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs text-neon-blue font-semibold">
@@ -1518,7 +1518,7 @@ export function CalendarDayEditorModal({
 
       {/* Bottom Save Bar */}
       {pickerMode === null && (
-        <div className="fixed bottom-0 left-0 right-0 z-[130] border-t border-surface-light bg-surface/95 backdrop-blur-md p-4">
+        <div className="fixed bottom-0 left-0 right-0 z-[130] border-t border-surface-light bg-surface/95 backdrop-blur-md px-safe-4 pt-3.5 pb-safe-3">
           <div className="max-w-3xl mx-auto flex items-center gap-3">
             <Button
               type="button"

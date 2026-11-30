@@ -166,12 +166,12 @@ export default function FinancePage() {
   );
 
   return (
-    <div className="min-h-screen bg-background pb-28 overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip">
       <Header title="Finanças IA" subtitle="Controle de fluxo, cartões e metas" />
 
       <main className="px-4 sm:px-6 pt-4 space-y-6 max-w-5xl mx-auto">
         {/* Top Utility Strip: Month Nav + Sync + Privacy + Quick Export */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div data-tour="finance-utilities" className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-1 bg-surface border border-surface-light rounded-xl p-1">
             <button
               type="button"
@@ -242,7 +242,7 @@ export default function FinancePage() {
         </div>
 
         {/* Hero KPI Row: Saldo Livre + Saldo Atual + Receitas + Despesas */}
-        <section className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <section data-tour="finance-hero" className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {/* Saldo Livre para Gastar (Primary Hero Card) */}
           <div className="sm:col-span-2 bg-surface border border-neon-blue/35 p-5 rounded-2xl relative overflow-hidden flex flex-col justify-between gap-3 box-glow-blue">
             <div className="flex items-start justify-between gap-2">
@@ -305,7 +305,7 @@ export default function FinancePage() {
         </section>
 
         {/* Segmented Workspace Navigation */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-surface border border-surface-light rounded-xl">
+        <div data-tour="finance-tabs" className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-surface border border-surface-light rounded-xl">
           {(
             [
               { id: 'overview', label: 'Visão Geral', locked: false, reason: '' },
@@ -351,10 +351,12 @@ export default function FinancePage() {
         {/* TAB 1: Overview (Fast Smart Entry + AI Coach + Transactions) */}
         {activeTab === 'overview' && (
           <div className="space-y-6">
-            <FinanceSmartEntry cards={financeCards} />
+            <div data-tour="finance-smart-entry">
+              <FinanceSmartEntry cards={financeCards} />
+            </div>
 
             {/* AI Coach Insight Card */}
-            <section className="bg-surface p-5 rounded-2xl border border-surface-light space-y-3">
+            <section data-tour="finance-ai-insight" className="bg-surface p-5 rounded-2xl border border-surface-light space-y-3">
               <div className="flex flex-wrap justify-between items-center gap-3">
                 <h3 className="font-bold flex items-center gap-2 text-sm text-text-primary">
                   <BrainCircuit size={17} className="text-neon-purple" />

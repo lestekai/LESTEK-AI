@@ -6,6 +6,7 @@ import { collection, getDocs, getDoc, doc, updateDoc, setDoc, deleteField } from
 import { useAppStore } from '@/lib/store';
 import { calculateAvatarLevel } from '@/lib/evolux';
 import { logAdminAction } from '@/lib/admin';
+import { syncUsernameLookup } from '@/lib/username';
 import { ShieldAlert, CheckCircle, RefreshCw, AlertTriangle, X } from 'lucide-react';
 
 interface DiagnosticResults {
@@ -154,6 +155,11 @@ export default function AdminDiagnostics({ onDataUpdated }: AdminDiagnosticsProp
           await updateDoc(ref, updates);
           fixedCount++;
         }
+        await syncUsernameLookup({
+          uid: issue.id,
+          username: updates.username || p.username || fallbackUsername,
+          email: updates.email || p.email,
+        });
       }
 
       if (profile?.id) {
@@ -238,6 +244,7 @@ export default function AdminDiagnostics({ onDataUpdated }: AdminDiagnosticsProp
           isOnboarded: false,
           created_at: new Date().toISOString(),
         });
+        await syncUsernameLookup({ uid, username: rawUsername, email });
         if (profile?.id) {
           await logAdminAction(profile.id, 'MANUAL_SYNC_PROFILE', uid, { mode: 'created', email });
         }

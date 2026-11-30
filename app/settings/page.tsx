@@ -92,7 +92,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-24 overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip">
       <Header title="Configurações" subtitle="Ajustes do seu perfil" />
       
       <main className="p-5 space-y-6">
@@ -302,6 +302,7 @@ export default function SettingsPage() {
     localStorage.removeItem('workout_q_data');
     localStorage.removeItem('onboarding_step');
     localStorage.removeItem('onboarding_answers');
+    localStorage.removeItem('evolux_onboarding_draft');
     localStorage.removeItem('evolux_finance');
     navigate('/login');
             }}

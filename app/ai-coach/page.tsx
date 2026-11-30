@@ -603,7 +603,7 @@ ${pendingList}
 
   if (systemLoaded && !features.ai_coach) {
     return (
-      <div className="min-h-screen bg-background pb-20">
+      <div className="min-h-[100dvh] bg-background pb-safe-nav">
         <Header title="Coach Evolux" subtitle="Inteligência Integrada" />
         <FeatureDisabledState
           title="Coach IA Temporariamente Desativado"
@@ -614,10 +614,10 @@ ${pendingList}
   }
 
   return (
-    <div className="h-[100dvh] w-full bg-background flex flex-col overflow-hidden pb-[5.75rem]">
+    <div className="h-[100dvh] w-full bg-background flex flex-col overflow-hidden pb-[calc(5.75rem+var(--safe-bottom))]">
       {/* Top Header (fixed height in flex column, never drifts) */}
       <header className="shrink-0 z-20 bg-surface/95 backdrop-blur-md border-b border-surface-light">
-        <div className="max-w-3xl mx-auto px-3.5 sm:px-6 pt-3.5 sm:pt-4 pb-2.5 space-y-2.5">
+        <div className="max-w-3xl mx-auto px-safe-4 sm:px-6 pt-safe-3 sm:pt-safe-4 pb-2.5 space-y-2.5">
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5 min-w-0">
               <button

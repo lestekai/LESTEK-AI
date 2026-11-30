@@ -25,6 +25,13 @@
     --color-neon-purple: #7c3aed;
     --color-neon-pink: #ff0055;
   }
+
+  :root {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+  }
 }
 
 @theme {
@@ -41,8 +48,16 @@
 }
 
 @layer base {
+  html {
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
+  }
+
   body {
-    @apply bg-background text-text-primary font-sans antialiased overflow-x-hidden transition-colors duration-300;
+    @apply bg-background text-text-primary font-sans antialiased transition-colors duration-300;
+    min-height: 100dvh;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
   }
   
   h1, h2, h3, h4, h5, h6 {
@@ -51,6 +66,51 @@
 }
 
 @layer utilities {
+  .pt-safe {
+    padding-top: var(--safe-top);
+  }
+  .pt-safe-2 {
+    padding-top: calc(var(--safe-top) + 0.5rem);
+  }
+  .pt-safe-3 {
+    padding-top: calc(var(--safe-top) + 0.75rem);
+  }
+  .pt-safe-4 {
+    padding-top: calc(var(--safe-top) + 1rem);
+  }
+  .pt-safe-5 {
+    padding-top: calc(var(--safe-top) + 1.25rem);
+  }
+  .pt-safe-6 {
+    padding-top: calc(var(--safe-top) + 1.5rem);
+  }
+  .pb-safe {
+    padding-bottom: var(--safe-bottom);
+  }
+  .pb-safe-3 {
+    padding-bottom: calc(var(--safe-bottom) + 0.75rem);
+  }
+  .pb-safe-6 {
+    padding-bottom: calc(var(--safe-bottom) + 1.5rem);
+  }
+  .pb-safe-nav {
+    padding-bottom: calc(var(--safe-bottom) + 6.75rem);
+  }
+  .px-safe-4 {
+    padding-left: max(1rem, var(--safe-left));
+    padding-right: max(1rem, var(--safe-right));
+  }
+  .px-safe-6 {
+    padding-left: max(1.5rem, var(--safe-left));
+    padding-right: max(1.5rem, var(--safe-right));
+  }
+  .top-safe-3 {
+    top: calc(var(--safe-top) + 0.75rem);
+  }
+  .top-safe-header {
+    top: calc(var(--safe-top) + 4.75rem);
+  }
+
   .text-glow-blue {
     text-shadow: none;
   }

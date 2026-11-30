@@ -130,7 +130,7 @@ export function TaskCommandPalette({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 bg-background/85 z-[120] flex items-start justify-center p-4 pt-16 backdrop-blur-md"
+        className="fixed inset-0 bg-background/85 z-[120] flex items-start justify-center px-safe-4 pt-[calc(var(--safe-top)+4rem)] pb-safe-6 backdrop-blur-md"
         onClick={onClose}
       >
         <motion.div

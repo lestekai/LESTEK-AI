@@ -82,8 +82,8 @@ export default function PlansPage() {
 
   if (systemLoaded && !features.store) {
     return (
-      <div className="min-h-screen bg-background">
-        <header className="p-6 flex items-center">
+      <div className="min-h-[100dvh] bg-background">
+        <header className="px-safe-6 pt-safe-5 pb-4 flex items-center">
           <button
             type="button"
             onClick={() => navigate(-1)}
@@ -152,8 +152,8 @@ export default function PlansPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background overflow-y-auto pb-16">
-      <header className="px-4 sm:px-6 py-4 sticky top-0 bg-background/90 backdrop-blur-md z-20 border-b border-surface-light">
+    <div className="min-h-[100dvh] bg-background overflow-y-auto pb-safe-6">
+      <header className="px-safe-4 sm:px-6 pt-safe-4 pb-3.5 sticky top-0 bg-background/90 backdrop-blur-md z-20 border-b border-surface-light">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

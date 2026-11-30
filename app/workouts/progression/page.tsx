@@ -57,7 +57,7 @@ export default function ProgressionPage() {
 
   if (!entitlements.canUseWorkoutProgression) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center space-y-4 font-sans pb-28">
+      <div className="min-h-[100dvh] bg-background flex flex-col items-center justify-center px-safe-6 pt-safe-6 pb-safe-nav text-center space-y-4 font-sans">
         <div className="w-12 h-12 rounded-2xl bg-neon-blue/10 border border-neon-blue/30 flex items-center justify-center text-neon-blue">
           <Lock size={22} />
         </div>
@@ -88,7 +88,7 @@ export default function ProgressionPage() {
 
   if (!currentPlan) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center space-y-4 font-sans pb-28">
+      <div className="min-h-[100dvh] bg-background flex flex-col items-center justify-center px-safe-6 pt-safe-6 pb-safe-nav text-center space-y-4 font-sans">
         <h2 className="text-xl font-bold text-text-primary">Sem plano ativo</h2>
         <p className="text-xs text-text-secondary max-w-xs">
           Crie ou selecione um plano de treino para acompanhar sua progressão semanal.
@@ -173,8 +173,8 @@ export default function ProgressionPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-28 overflow-x-hidden font-sans text-text-primary">
-      <header className="px-4 py-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip font-sans text-text-primary">
+      <header className="px-safe-4 pt-safe-4 pb-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
         <div className="max-w-3xl mx-auto flex justify-between items-center gap-3">
           <div className="flex items-center gap-3 flex-1 min-w-0">
             <button

@@ -382,10 +382,10 @@ export default function DashboardPage() {
         : todaysWorkout.focus;
 
   return (
-    <div className="min-h-screen bg-background pb-28 overflow-x-hidden selection:bg-neon-blue/30 selection:text-text-primary">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip selection:bg-neon-blue/30 selection:text-text-primary">
       {/* Sticky Command Header with Animated Nv. Badge & XP Bar */}
       <header className="sticky top-0 z-[100] bg-surface/85 backdrop-blur-md border-b border-surface-light">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-3.5">
+        <div className="max-w-6xl mx-auto px-safe-4 sm:px-6 pt-safe-4 pb-3.5">
           <div className="flex items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               {/* Animated Level Button */}
@@ -445,7 +445,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="flex items-center gap-2.5 shrink-0">
+            <div data-tour="dashboard-header-actions" className="flex items-center gap-2.5 shrink-0">
               <GlobalNotifications />
               <ProfileMenu />
             </div>
@@ -484,7 +484,7 @@ export default function DashboardPage() {
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 space-y-4">
         {/* Compact 4-Tile Executive Summary Strip */}
-        <section aria-label="Resumo operacional do dia" className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
+        <section data-tour="dashboard-kpis" aria-label="Resumo operacional do dia" className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
           {/* Tile 1: Missões */}
           <Link
             to="/tasks"
@@ -614,7 +614,7 @@ export default function DashboardPage() {
               )}
 
             {/* Missões do Dia */}
-            <section className="bg-surface border border-surface-light rounded-2xl p-4 sm:p-5 space-y-4">
+            <section data-tour="dashboard-missions" className="bg-surface border border-surface-light rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-xl bg-purple-600/15 border border-purple-500/30 flex items-center justify-center text-purple-400 shrink-0">
@@ -874,7 +874,7 @@ export default function DashboardPage() {
             </section>
 
             {/* IA Evolux Insight Card */}
-            <section>
+            <section data-tour="dashboard-ai-coach">
               {systemLoaded && !features.ai_coach ? (
                 <div className="bg-surface border border-surface-light p-4 rounded-2xl flex items-center gap-3.5 opacity-75">
                   <div className="w-10 h-10 rounded-xl bg-background border border-surface-light flex items-center justify-center shrink-0">
@@ -918,7 +918,7 @@ export default function DashboardPage() {
           </div>
 
           {/* Secondary Right Column (5 cols): Domínio Espacial -> Centro de Comunicação -> Treino (collapsed) -> Finanças (collapsed) */}
-          <div className="lg:col-span-5 space-y-4">
+          <div data-tour="dashboard-right-col" className="lg:col-span-5 space-y-4">
             {/* 1. Domínio Espacial (Moved ABOVE Treino de Hoje) */}
             <section>
               <Link

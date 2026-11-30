@@ -123,7 +123,7 @@ export default function AdminPlans() {
     <div className="space-y-6">
       {toast && (
         <div
-          className={`fixed top-4 right-4 z-[70] flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border max-w-md ${
+          className={`fixed top-safe-3 right-4 z-[70] flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border max-w-md ${
             toast.type === 'success'
               ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200'
               : 'bg-red-950/95 border-red-500/40 text-red-200'

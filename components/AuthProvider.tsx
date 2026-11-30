@@ -1,24 +1,41 @@
 'use client';
 
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useCallback, useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { db, auth, isRegistrationLocked } from '@/lib/firebase';
-import { doc, getDoc, setDoc, onSnapshot, updateDoc, deleteField } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, setDoc, onSnapshot, updateDoc, deleteField } from 'firebase/firestore';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { useAppStore } from '@/lib/store';
 import { useWorkoutStore, type WorkoutPlan } from '@/lib/workoutStore';
 import { type CosmeticType } from '@/lib/evolux';
 import { useSystemStore } from '@/lib/systemStore';
 import { isAdminProfile, parseLocalExpirationEndMs } from '@/lib/admin';
+import { clearBannerSessionMarkers } from '@/lib/notifications';
+import { ONBOARDING_DRAFT_STORAGE_KEY, normalizeOnboardingDraft } from '@/lib/onboarding';
+import { backfillUsernameLookups, deriveUsernameFromEmail, syncUsernameLookup } from '@/lib/username';
 import { ShieldAlert, Wrench, LogOut, Ban, Clock, AlertTriangle } from 'lucide-react';
+
+interface AuthStatusContextValue {
+  authInitialized: boolean;
+  profileLoading: boolean;
+}
+
+const AuthStatusContext = createContext<AuthStatusContextValue>({
+  authInitialized: false,
+  profileLoading: false,
+});
+
+export function useAuthStatus() {
+  return useContext(AuthStatusContext);
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
   const {
-    setProfile, setTasks, setLocalNotifications, setGoals, setTransactions,
+    setProfile, setTasks, setLocalNotifications, setReadNotificationIds, setGoals, setTransactions,
     setFinanceCards, setFinanceBudgets, setFinanceBoxes, setFinanceRecurring, setPaidRecurringMonths,
-    profile, tasks, localNotifications, goals, transactions,
+    profile, tasks, localNotifications, readNotificationIds, goals, transactions,
     financeCards, financeBudgets, financeBoxes, financeRecurring, paidRecurringMonths
   } = useAppStore();
   const {
@@ -27,11 +44,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   } = useWorkoutStore();
   const { maintenance, version, loaded: systemLoaded, setSystemSettings, resetSystemSettings } = useSystemStore();
   const [signingOut, setSigningOut] = useState(false);
+  const [authInitialized, setAuthInitialized] = useState(false);
+  const [profileLoading, setProfileLoading] = useState(true);
 
   // Track last loaded state to prevent redundant sync loops
   const syncLock = useRef(false);
+  const adminBackfillUidRef = useRef<string | null>(null);
+  const pathnameRef = useRef(location.pathname);
+
+  useEffect(() => {
+    pathnameRef.current = location.pathname;
+  }, [location.pathname]);
 
   const fetchProfile = useCallback(async function doFetch(userId: string, retryCount = 0) {
+    setProfileLoading(true);
     // Wait briefly if LoginPage is currently completing registration write
     if (isRegistrationLocked() && retryCount < 10) {
       setTimeout(() => doFetch(userId, retryCount + 1), 200);
@@ -39,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
 
     syncLock.current = true;
+    let scheduledRetry = false;
     try {
       const docRef = doc(db, 'profiles', userId);
       let docSnap = await getDoc(docRef);
@@ -62,6 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             streak: 0,
             total_tasks_completed: 0,
             equipped_cosmetics: { plan: 'base' },
+            has_seen_tutorial: false,
             created_at: new Date().toISOString()
           };
           await setDoc(docRef, initialProfile, { merge: true });
@@ -142,13 +170,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         status: pData.status || 'active',
         ai_personality: hydratedAiTone,
         onboardingProfile: hydratedOnboardingProfile,
+        onboardingDraft: normalizeOnboardingDraft(pData.onboarding_draft, pData.id) ?? undefined,
         notificationPreferences: hydratedNotificationPrefs,
+        hasSeenTutorial: Boolean(pData.has_seen_tutorial ?? backup?.hasSeenTutorial ?? false),
+        createdAt: typeof pData.created_at === 'string' ? pData.created_at : undefined,
       });
+
+      // Keep username_lookup synchronized for the signed-in user
+      const resolvedAuthEmail = (auth.currentUser?.email || pData.email || '').trim().toLowerCase();
+      if (resolvedAuthEmail) {
+        void syncUsernameLookup({
+          uid: pData.id,
+          username: pData.username || deriveUsernameFromEmail(resolvedAuthEmail),
+          email: resolvedAuthEmail,
+        });
+      }
+
+      // If an admin signs in, backfill missing username_lookup entries for existing users once per session
+      if (isAdminProfile(pData) && adminBackfillUidRef.current !== pData.id) {
+        adminBackfillUidRef.current = pData.id;
+        void getDocs(collection(db, 'profiles'))
+          .then((snap) => {
+            const list = snap.docs.map((d) => ({
+              id: d.id,
+              username: d.data()?.username,
+              email: d.data()?.email,
+            }));
+            return backfillUsernameLookups(list);
+          })
+          .catch(() => {
+            // Non-blocking background sync
+          });
+      }
 
       // Hydrate state from JSON blob in equipped_cosmetics temporarily until full table migration
       if (backup) {
         if (backup.tasks) setTasks(backup.tasks);
         if (backup.localNotifications) setLocalNotifications(backup.localNotifications);
+        if (Array.isArray(backup.readNotificationIds)) setReadNotificationIds(backup.readNotificationIds);
         if (backup.goals) setGoals(backup.goals);
         if (backup.transactions) setTransactions(backup.transactions);
         if (backup.financeCards) setFinanceCards(backup.financeCards);
@@ -176,16 +235,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error) {
       console.error(`Error fetching profile (retry ${retryCount}):`, error);
       if (retryCount < 5) {
+        scheduledRetry = true;
         setTimeout(() => doFetch(userId, retryCount + 1), 500);
       }
+    } finally {
+      syncLock.current = false;
+      if (!scheduledRetry) {
+        setProfileLoading(false);
+      }
     }
-    syncLock.current = false;
-  }, [setGoals, setLocalNotifications, setPlan, setProfile, setQuestionnaireData, setTasks, setWorkoutHistory, setUserTemplates, setFreeWorkout, updateSettings, setSelectedProgressionWeek, setTransactions, setFinanceCards, setFinanceBudgets, setFinanceBoxes, setFinanceRecurring, setPaidRecurringMonths]);
+  }, [setGoals, setLocalNotifications, setReadNotificationIds, setPlan, setProfile, setQuestionnaireData, setTasks, setWorkoutHistory, setUserTemplates, setFreeWorkout, updateSettings, setSelectedProgressionWeek, setTransactions, setFinanceCards, setFinanceBudgets, setFinanceBoxes, setFinanceRecurring, setPaidRecurringMonths]);
 
   useEffect(() => {
     let unsubscribeSystem: (() => void) | null = null;
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      setAuthInitialized(true);
       if (unsubscribeSystem) {
         unsubscribeSystem();
         unsubscribeSystem = null;
@@ -218,17 +283,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         );
       } else {
+        setProfileLoading(false);
         const { logout } = useAppStore.getState();
         const { resetWorkoutSystem } = useWorkoutStore.getState();
         logout();
         resetWorkoutSystem();
         resetSystemSettings();
+        clearBannerSessionMarkers();
         localStorage.removeItem('workout_q_step');
         localStorage.removeItem('workout_q_data');
         localStorage.removeItem('onboarding_step');
         localStorage.removeItem('onboarding_answers');
+        localStorage.removeItem(ONBOARDING_DRAFT_STORAGE_KEY);
         localStorage.removeItem('evolux_finance');
-        if (location.pathname !== '/' && location.pathname !== '/login' && location.pathname !== '/plans') {
+        const currentPath = pathnameRef.current;
+        if (currentPath !== '/' && currentPath !== '/login' && currentPath !== '/plans') {
           navigate('/login');
         }
       }
@@ -238,7 +307,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       unsubscribe();
       if (unsubscribeSystem) unsubscribeSystem();
     };
-  }, [navigate, location.pathname, fetchProfile, setSystemSettings, resetSystemSettings]);
+  }, [navigate, fetchProfile, setSystemSettings, resetSystemSettings]);
 
   // Global background listener for pending workout generation requests (both AI questionnaire and text import)
   useEffect(() => {
@@ -312,6 +381,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const backupData = JSON.parse(JSON.stringify({
           tasks: tasks || [],
           localNotifications: localNotifications || [],
+          readNotificationIds: readNotificationIds || [],
           goals: goals || [],
           transactions: transactions || [],
           financeCards: financeCards || [],
@@ -329,6 +399,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ai_personality: profile.ai_personality || null,
           onboardingProfile: profile.onboardingProfile || null,
           notificationPreferences: profile.notificationPreferences || null,
+          hasSeenTutorial: Boolean(profile.hasSeenTutorial),
         }));
 
         const slotKeys: CosmeticType[] = ['aura', 'coroa', 'olhos', 'armadura', 'arma', 'satelite', 'particula'];
@@ -346,6 +417,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           name: profile.name || 'Usuário',
           email: profile.email || auth.currentUser?.email || '',
           isOnboarded: profile.isOnboarded ?? true,
+          has_seen_tutorial: Boolean(profile.hasSeenTutorial),
           xp: profile.xp || 0,
           streak: profile.streak || 0,
           total_tasks_completed: profile.totalTasksCompleted || 0,
@@ -382,7 +454,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const debounce = setTimeout(syncBackup, 500);
     return () => clearTimeout(debounce);
-  }, [tasks, localNotifications, goals, transactions, financeCards, financeBudgets, financeBoxes, financeRecurring, paidRecurringMonths, currentPlan, workoutHistory, questionnaire, userTemplates, activeFreeWorkout, settings, selectedProgressionWeek, profile?.id, profile?.name, profile?.email, profile?.role, profile?.status, profile?.xp, profile?.streak, profile?.totalTasksCompleted, profile?.avatarLevel, profile?.equippedCosmetics, profile?.isOnboarded, profile?.ai_personality, profile?.onboardingProfile, profile?.notificationPreferences]);
+  }, [tasks, localNotifications, readNotificationIds, goals, transactions, financeCards, financeBudgets, financeBoxes, financeRecurring, paidRecurringMonths, currentPlan, workoutHistory, questionnaire, userTemplates, activeFreeWorkout, settings, selectedProgressionWeek, profile?.id, profile?.name, profile?.email, profile?.role, profile?.status, profile?.xp, profile?.streak, profile?.totalTasksCompleted, profile?.avatarLevel, profile?.equippedCosmetics, profile?.isOnboarded, profile?.hasSeenTutorial, profile?.ai_personality, profile?.onboardingProfile, profile?.notificationPreferences]);
 
   const handleForceLogout = async () => {
     setSigningOut(true);
@@ -391,6 +463,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       useAppStore.getState().logout();
       useWorkoutStore.getState().resetWorkoutSystem();
       resetSystemSettings();
+      clearBannerSessionMarkers();
       navigate('/login');
     } finally {
       setSigningOut(false);
@@ -427,7 +500,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const StatusIcon = statusMeta.icon;
 
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] bg-background flex items-center justify-center px-safe-6 pt-safe-6 pb-safe-6">
         <div className="max-w-md w-full bg-surface border border-surface-light rounded-2xl p-6 text-center space-y-5">
           <div className={`w-14 h-14 mx-auto rounded-2xl border flex items-center justify-center ${statusMeta.accent}`}>
             <StatusIcon size={26} />
@@ -454,7 +527,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // 2. Global Maintenance Mode Gate (blocks non-admins on authenticated routes)
   if (!isPublicRoute && systemLoaded && maintenance && profile && !adminUser) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center p-6">
+      <div className="min-h-[100dvh] bg-background flex items-center justify-center px-safe-6 pt-safe-6 pb-safe-6">
         <div className="max-w-md w-full bg-surface border border-surface-light rounded-2xl p-6 text-center space-y-5">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
             <Wrench size={26} />
@@ -489,9 +562,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <>
+    <AuthStatusContext.Provider value={{ authInitialized, profileLoading }}>
       {!isPublicRoute && maintenance && adminUser && (
-        <div className="bg-amber-500/10 border-b border-amber-500/30 px-4 py-2 text-center text-[11px] font-medium text-amber-300 flex items-center justify-center gap-2 z-[200] relative">
+        <div className="bg-amber-500/10 border-b border-amber-500/30 px-safe-4 pt-safe-2 pb-2 text-center text-[11px] font-medium text-amber-300 flex items-center justify-center gap-2 z-[200] relative">
           <ShieldAlert size={14} className="shrink-0 text-amber-400" />
           <span>Modo Manutenção ativo para usuários comuns.</span>
           {location.pathname !== '/admin' && (
@@ -505,6 +578,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         </div>
       )}
       {children}
-    </>
+    </AuthStatusContext.Provider>
   );
 }

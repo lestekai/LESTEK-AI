@@ -48,18 +48,22 @@ export default function WorkoutsPage() {
   if (!profile) return null;
 
   return (
-    <div className="min-h-screen bg-background pb-28 overflow-x-hidden font-sans">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip font-sans">
       <Header title="Treinos" subtitle="Consistência diária e evolução." />
 
       <main className="px-4 sm:px-6 max-w-xl lg:max-w-5xl mx-auto space-y-5 mt-3">
         {!hasCompletedQuestionnaire || !currentPlan ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-5">
+            <div data-tour="workouts-calendar" className="lg:col-span-5">
               <Calendar />
             </div>
             <div className="lg:col-span-7 space-y-5">
-              <QuestionnaireWizard />
-              <WorkoutManagementSection />
+              <div data-tour="workouts-wizard">
+                <QuestionnaireWizard />
+              </div>
+              <div data-tour="workouts-management">
+                <WorkoutManagementSection />
+              </div>
             </div>
           </div>
         ) : (
@@ -138,13 +142,13 @@ function WorkoutDashboard({ plan }: { plan: any }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* 1. CALENDÁRIO */}
-      <section className="lg:col-span-6">
+      <section data-tour="workouts-calendar" className="lg:col-span-6">
         <Calendar onOpenRoutineEditor={(dayIdx) => setEditingDayIndex(dayIdx)} />
       </section>
 
       <div className="lg:col-span-6 space-y-5">
         {/* 2. TREINO DE HOJE (CARD FOCAL ÚNICO) */}
-        <section className="space-y-2.5">
+        <section data-tour="workouts-today-card" className="space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="text-xs text-text-secondary flex items-center gap-1.5 shrink-0">
               <span className="font-bold text-text-primary text-sm">
@@ -277,7 +281,7 @@ function WorkoutDashboard({ plan }: { plan: any }) {
         </section>
 
         {/* 3. TREINOS EXTRAS */}
-        <section className="space-y-2.5">
+        <section data-tour="workouts-extras" className="space-y-2.5">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-text-secondary">
               Treinos Extras{' '}
@@ -412,7 +416,9 @@ function WorkoutDashboard({ plan }: { plan: any }) {
         </section>
 
         {/* 4. ATALHOS & GESTÃO */}
-        <WorkoutManagementSection />
+        <div data-tour="workouts-management">
+          <WorkoutManagementSection />
+        </div>
       </div>
 
       {/* MODAL DE CONFIRMAÇÃO */}

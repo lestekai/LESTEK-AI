@@ -407,7 +407,7 @@ export function WorkoutEditor({
   return createPortal(
     <div className="fixed inset-0 z-[100] bg-background flex flex-col font-sans text-text-primary">
       {/* Compact Header */}
-      <div className="flex-shrink-0 border-b border-surface-light bg-surface px-4 sm:px-6 pt-4 pb-3">
+      <div className="flex-shrink-0 border-b border-surface-light bg-surface px-safe-4 sm:px-6 pt-safe-4 pb-3">
         <div className="max-w-3xl mx-auto space-y-3">
           <div className="flex items-center justify-between gap-3">
             <div className="flex-1 min-w-0">
@@ -670,7 +670,7 @@ export function WorkoutEditor({
 
       {/* Bottom Save Bar */}
       {replacementTarget === null && !isAddingMode && (
-        <div className="fixed bottom-0 left-0 right-0 p-4 bg-surface/95 backdrop-blur-md border-t border-surface-light z-[110]">
+        <div className="fixed bottom-0 left-0 right-0 px-safe-4 pt-3.5 pb-safe-3 bg-surface/95 backdrop-blur-md border-t border-surface-light z-[110]">
           <div className="max-w-3xl mx-auto flex items-center gap-3">
             <Button
               type="button"

@@ -1038,7 +1038,7 @@ function ActiveWorkoutContent() {
       : 0;
 
   return (
-    <div className="min-h-screen bg-background relative flex flex-col text-sm">
+    <div className="min-h-[100dvh] pb-safe bg-background relative flex flex-col text-sm">
       {/* FLOATING XP */}
       <AnimatePresence>
         {floatingXps.map((fx) => (
@@ -1062,7 +1062,7 @@ function ActiveWorkoutContent() {
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="fixed top-16 left-4 right-4 z-[100] max-w-sm mx-auto bg-surface border border-neon-blue/50 rounded-2xl p-3.5 flex items-center gap-3 shadow-xl"
+            className="fixed top-safe-header left-4 right-4 z-[100] max-w-sm mx-auto bg-surface border border-neon-blue/50 rounded-2xl p-3.5 flex items-center gap-3 shadow-xl"
           >
             <div className="w-10 h-10 bg-neon-blue/15 text-neon-blue rounded-xl flex items-center justify-center shrink-0">
               <Trophy size={18} />
@@ -1084,7 +1084,7 @@ function ActiveWorkoutContent() {
       </AnimatePresence>
 
       {/* COMPACT HEADER */}
-      <header className="sticky top-0 z-40 bg-background/95 backdrop-blur-md border-b border-surface-light">
+      <header className="sticky top-0 z-40 pt-safe bg-background/95 backdrop-blur-md border-b border-surface-light">
         <div className="h-1 w-full bg-surface">
           <div
             style={{ width: `${sessionProgressPct}%` }}
@@ -1092,7 +1092,7 @@ function ActiveWorkoutContent() {
           />
         </div>
 
-        <div className="max-w-xl mx-auto px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+        <div className="max-w-xl mx-auto px-safe-4 py-2.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -1952,7 +1952,7 @@ function ActiveWorkoutContent() {
                 exit={{ opacity: 0 }}
                 className="fixed inset-0 z-[100] bg-background flex flex-col"
               >
-                <div className="p-4 flex justify-between items-center bg-surface sticky top-0 z-10 border-b border-surface-light">
+                <div className="px-safe-4 pt-safe-4 pb-3.5 flex justify-between items-center bg-surface sticky top-0 z-10 border-b border-surface-light">
                   <h3 className="text-text-primary font-bold text-sm truncate pr-3">
                     {fullscreenExercise.name}
                   </h3>
@@ -1965,7 +1965,7 @@ function ActiveWorkoutContent() {
                   </button>
                 </div>
 
-                <div className="flex-1 w-full flex flex-col p-4 overflow-y-auto space-y-4 pb-20 max-w-2xl mx-auto">
+                <div className="flex-1 w-full flex flex-col p-4 overflow-y-auto space-y-4 pb-[calc(5rem+var(--safe-bottom))] max-w-2xl mx-auto">
                   <div className="w-full aspect-video relative rounded-2xl overflow-hidden border border-surface-light bg-surface shrink-0">
                     <ExerciseMedia
                       exerciseNameOrId={
@@ -2019,7 +2019,7 @@ export default function ActiveWorkoutPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-background flex items-center justify-center text-text-primary font-mono text-sm">
+        <div className="min-h-[100dvh] bg-background flex items-center justify-center text-text-primary font-mono text-sm">
           Carregando treino...
         </div>
       }

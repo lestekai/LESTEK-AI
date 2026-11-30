@@ -309,9 +309,9 @@ export default function FreeWorkoutPage() {
   ];
 
   return (
-    <div className="min-h-screen bg-background pb-28 text-text-primary flex flex-col">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip text-text-primary flex flex-col">
       {/* Compact Header */}
-      <header className="px-4 py-3.5 sticky top-0 bg-background/95 backdrop-blur-md z-30 border-b border-surface-light">
+      <header className="px-safe-4 pt-safe-4 pb-3.5 sticky top-0 bg-background/95 backdrop-blur-md z-30 border-b border-surface-light">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

@@ -12,6 +12,16 @@ import {
 import { doc, setDoc, getDoc } from 'firebase/firestore';
 import { useAppStore } from '@/lib/store';
 import { getPlanetTextureStyle } from '@/lib/evolux';
+import { resolveAuthenticatedEntryRoute } from '@/lib/onboarding';
+import {
+  deriveUsernameFromEmail,
+  isUsernameAvailable,
+  isValidEmailAddress,
+  looksLikeEmailInput,
+  normalizeUsernameKey,
+  resolveLoginIdentifier,
+  syncUsernameLookup,
+} from '@/lib/username';
 import {
   Shield,
   Flame,
@@ -152,8 +162,9 @@ export default function LoginPage() {
     setShowResetBox(true);
     setErrorMsg('');
     setResetFeedback(null);
-    if (identifier.includes('@')) {
-      setResetEmail(identifier.trim());
+    const trimmed = identifier.trim();
+    if (trimmed) {
+      setResetEmail(trimmed);
     }
   };
 
@@ -161,32 +172,41 @@ export default function LoginPage() {
     e.preventDefault();
     setResetFeedback(null);
 
-    const target = resetEmail.trim();
-    if (!target || !target.includes('@')) {
+    const rawTarget = resetEmail.trim();
+    if (!rawTarget) {
       setResetFeedback({
         type: 'error',
-        text: 'Informe um e-mail válido para receber o link de redefinição.',
-      });
-      return;
-    }
-    if (target.toLowerCase().endsWith('@evolux.app')) {
-      setResetFeedback({
-        type: 'error',
-        text: 'Contas criadas apenas com codinome (@evolux.app) não possuem caixa de entrada externa. Solicite apoio ao suporte.',
+        text: 'Informe seu e-mail ou nome de usuário para receber o link de redefinição.',
       });
       return;
     }
 
     setResetSending(true);
     try {
-      await sendPasswordResetEmail(auth, target);
+      const resolved = await resolveLoginIdentifier(rawTarget);
+      if (resolved.invalidEmail || !resolved.email) {
+        setResetFeedback({
+          type: 'error',
+          text: 'Informe um e-mail ou usuário válido para receber o link de redefinição.',
+        });
+        return;
+      }
+      if (resolved.email.toLowerCase().endsWith('@evolux.app')) {
+        setResetFeedback({
+          type: 'error',
+          text: 'Contas criadas apenas com codinome (@evolux.app) não possuem caixa de entrada externa. Solicite apoio ao suporte.',
+        });
+        return;
+      }
+
+      await sendPasswordResetEmail(auth, resolved.email);
       setResetFeedback({
         type: 'success',
-        text: `Link de redefinição enviado para ${target}. Confira sua caixa de entrada e spam.`,
+        text: `Link de redefinição enviado para ${resolved.email}. Confira sua caixa de entrada e spam.`,
       });
     } catch (error: any) {
       if (error?.code === 'auth/user-not-found') {
-        setResetFeedback({ type: 'error', text: 'Nenhuma conta encontrada com este e-mail.' });
+        setResetFeedback({ type: 'error', text: 'Nenhuma conta encontrada com este e-mail ou usuário.' });
       } else if (error?.code === 'auth/invalid-email') {
         setResetFeedback({ type: 'error', text: 'Formato de e-mail inválido.' });
       } else if (error?.code === 'auth/too-many-requests') {
@@ -216,20 +236,10 @@ export default function LoginPage() {
       return;
     }
 
-    let email = '';
-    let derivedUsername = '';
-
-    if (rawId.includes('@')) {
-      email = rawId.toLowerCase().slice(0, 150);
-      derivedUsername = rawId.split('@')[0].trim().replace(/[^a-zA-Z0-9_.-]/g, '') || 'explorador';
-    } else {
-      const safeUsername = rawId.toLowerCase().replace(/[^a-z0-9_.-]/g, '');
-      if (!safeUsername) {
-        setErrorMsg('Use apenas letras, números, ponto, hífen ou sublinhado no nome de usuário.');
-        return;
-      }
-      derivedUsername = safeUsername;
-      email = `${safeUsername}@evolux.app`.slice(0, 150);
+    const isEmailInput = looksLikeEmailInput(rawId);
+    if (isEmailInput && !isValidEmailAddress(rawId)) {
+      setErrorMsg('Formato de e-mail inválido. Verifique o endereço digitado.');
+      return;
     }
 
     setIsLoading(true);
@@ -247,17 +257,37 @@ export default function LoginPage() {
     };
 
     if (isLogin) {
+      let resolvedKind: 'email' | 'username' = isEmailInput ? 'email' : 'username';
+      let resolvedFromLookup = false;
+
       try {
-        const userCredential = await signInWithEmailAndPassword(auth, email, password);
-        const profileRef = doc(db, 'profiles', userCredential.user.uid);
+        const resolved = await resolveLoginIdentifier(rawId);
+        resolvedKind = resolved.kind;
+        resolvedFromLookup = resolved.fromLookup;
+
+        if (resolved.invalidEmail) {
+          setErrorMsg('Formato de e-mail inválido. Verifique o endereço digitado.');
+          return;
+        }
+        if (!resolved.email) {
+          setErrorMsg('Use apenas letras, números, ponto, hífen ou sublinhado no nome de usuário.');
+          return;
+        }
+
+        const userCredential = await signInWithEmailAndPassword(auth, resolved.email, password);
+        const signedUid = userCredential.user.uid;
+        const authEmail = (userCredential.user.email || resolved.email).trim().toLowerCase();
+        const fallbackUsername = resolved.usernameKey || deriveUsernameFromEmail(authEmail);
+
+        const profileRef = doc(db, 'profiles', signedUid);
         const profileSnap = await getDoc(profileRef);
 
         if (!profileSnap.exists()) {
           await setDoc(profileRef, {
-            id: userCredential.user.uid,
-            username: derivedUsername.slice(0, 100),
-            name: derivedUsername.slice(0, 100),
-            email,
+            id: signedUid,
+            username: fallbackUsername.slice(0, 100),
+            name: fallbackUsername.slice(0, 100),
+            email: authEmail,
             phone: '',
             role: 'user',
             status: 'active',
@@ -267,29 +297,88 @@ export default function LoginPage() {
             streak: 0,
             total_tasks_completed: 0,
             equipped_cosmetics: { plan: 'base' },
+            has_seen_tutorial: false,
             created_at: new Date().toISOString(),
           });
+          await syncUsernameLookup({
+            uid: signedUid,
+            username: fallbackUsername,
+            email: authEmail,
+          });
+        } else {
+          const pData = profileSnap.data();
+          await syncUsernameLookup({
+            uid: signedUid,
+            username: pData?.username || fallbackUsername,
+            email: authEmail,
+          });
         }
+
         const needsOnboarding =
           profileSnap.exists() && profileSnap.data()?.isOnboarded === false;
         navigate(resolvePostAuthRoute('/dashboard', needsOnboarding));
       } catch (error: any) {
-        setErrorMsg(mapAuthError(error, true));
+        const code = error?.code || '';
+        if (
+          resolvedKind === 'username' &&
+          !resolvedFromLookup &&
+          (code === 'auth/invalid-credential' ||
+            code === 'auth/user-not-found' ||
+            code === 'auth/wrong-password')
+        ) {
+          setErrorMsg(
+            'Usuário ou senha incorretos. Caso tenha criado a conta com um e-mail próprio antes desta atualização, entre uma vez com o e-mail para vincular seu usuário.'
+          );
+        } else {
+          setErrorMsg(mapAuthError(error, true));
+        }
       } finally {
         setIsLoading(false);
       }
       return;
     }
 
+    let email = '';
+    let derivedUsername = '';
+
+    if (isEmailInput) {
+      email = rawId.toLowerCase().slice(0, 150);
+      derivedUsername = deriveUsernameFromEmail(email);
+    } else {
+      const safeUsername = normalizeUsernameKey(rawId);
+      if (!safeUsername) {
+        setErrorMsg('Use apenas letras, números, ponto, hífen ou sublinhado no nome de usuário.');
+        setIsLoading(false);
+        return;
+      }
+      const available = await isUsernameAvailable(safeUsername);
+      if (!available) {
+        setErrorMsg('Este nome de usuário já está em uso. Escolha outro ou acesse sua conta na aba Entrar.');
+        setIsLoading(false);
+        return;
+      }
+      derivedUsername = safeUsername;
+      email = `${safeUsername}@evolux.app`.slice(0, 150);
+    }
+
     const cleanName = (displayName.trim() || derivedUsername).slice(0, 100);
-    const cleanUsername = derivedUsername.slice(0, 100);
     const cleanPhone = phone.trim().slice(0, 32);
 
     setRegistrationLock(true);
     try {
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-      await setDoc(doc(db, 'profiles', userCredential.user.uid), {
-        id: userCredential.user.uid,
+      const newUid = userCredential.user.uid;
+
+      let cleanUsername = derivedUsername.slice(0, 100);
+      if (isEmailInput) {
+        const available = await isUsernameAvailable(cleanUsername, newUid);
+        if (!available) {
+          cleanUsername = `${cleanUsername.slice(0, 90)}_${newUid.slice(0, 5)}`;
+        }
+      }
+
+      await setDoc(doc(db, 'profiles', newUid), {
+        id: newUid,
         username: cleanUsername,
         name: cleanName,
         email,
@@ -302,7 +391,14 @@ export default function LoginPage() {
         streak: 0,
         total_tasks_completed: 0,
         equipped_cosmetics: { plan: 'base' },
+        has_seen_tutorial: false,
         created_at: new Date().toISOString(),
+      });
+
+      await syncUsernameLookup({
+        uid: newUid,
+        username: cleanUsername,
+        email,
       });
 
       setRegistrationLock(false);
@@ -317,13 +413,13 @@ export default function LoginPage() {
   };
 
   const trimmedIdentifier = identifier.trim();
-  const isSyntheticCodename = !isLogin && trimmedIdentifier.length > 0 && !trimmedIdentifier.includes('@');
+  const isSyntheticCodename = !isLogin && trimmedIdentifier.length > 0 && !looksLikeEmailInput(trimmedIdentifier);
   const activePlanInfo = selectedPlanIntent
     ? EVOLUX_PLANS.find((p) => p.id === selectedPlanIntent)
     : null;
 
   return (
-    <div className="min-h-[100dvh] bg-background text-text-primary flex flex-col relative overflow-x-hidden selection:bg-neon-blue/30">
+    <div className="min-h-[100dvh] bg-background text-text-primary flex flex-col relative overflow-x-clip selection:bg-neon-blue/30">
       {/* Subtle Cosmic Ambient Glow */}
       <div aria-hidden="true" className="fixed inset-0 pointer-events-none overflow-hidden">
         <div className="absolute -top-44 right-[-10%] w-[540px] h-[540px] rounded-full bg-neon-blue/10 blur-[150px]" />
@@ -331,8 +427,8 @@ export default function LoginPage() {
       </div>
 
       {/* Top Navigation Bar (Strict 3-Zone Contract) */}
-      <header className="h-14 sm:h-16 border-b border-surface-light bg-background/90 backdrop-blur-md sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
+      <header className="pt-safe border-b border-surface-light bg-background/90 backdrop-blur-md sticky top-0 z-40">
+        <div className="max-w-6xl mx-auto h-14 sm:h-16 px-safe-4 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Clean Brand Wordmark */}
           <a
             href="#topo"
@@ -394,10 +490,10 @@ export default function LoginPage() {
             {profile?.id ? (
               <button
                 type="button"
-                onClick={() => navigate('/dashboard')}
+                onClick={() => navigate(resolveAuthenticatedEntryRoute(profile))}
                 className="min-h-[40px] px-4 py-2 rounded-xl bg-neon-blue text-black text-xs sm:text-sm font-bold hover:bg-neon-blue/90 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Abrir painel
+                {profile.isOnboarded === false ? 'Continuar cadastro' : 'Abrir painel'}
               </button>
             ) : (
               <button
@@ -433,10 +529,10 @@ export default function LoginPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => navigate('/dashboard')}
+                    onClick={() => navigate(resolveAuthenticatedEntryRoute(profile))}
                     className="min-h-[40px] px-4 py-2 rounded-lg bg-neon-blue text-black text-xs sm:text-sm font-bold hover:bg-neon-blue/90 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Continuar <ArrowRight size={14} />
+                    {profile.isOnboarded === false ? 'Continuar cadastro' : 'Continuar'} <ArrowRight size={14} />
                   </button>
                 </div>
               )}
@@ -462,10 +558,14 @@ export default function LoginPage() {
                 {profile?.id ? (
                   <button
                     type="button"
-                    onClick={() => navigate('/dashboard')}
+                    onClick={() => navigate(resolveAuthenticatedEntryRoute(profile))}
                     className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-gradient-neon text-text-primary text-sm sm:text-base font-bold flex items-center justify-center gap-2 hover:opacity-95 transition-opacity box-glow-blue whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <span>Ir para o meu painel</span>
+                    <span>
+                      {profile.isOnboarded === false
+                        ? 'Continuar meu questionário'
+                        : 'Ir para o meu painel'}
+                    </span>
                     <ArrowRight size={16} />
                   </button>
                 ) : (
@@ -767,10 +867,10 @@ export default function LoginPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => navigate('/dashboard')}
+                      onClick={() => navigate(resolveAuthenticatedEntryRoute(profile))}
                       className="min-h-[40px] px-4 py-2 rounded-lg bg-neon-blue text-black text-xs sm:text-sm font-bold hover:bg-neon-blue/90 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Abrir painel <ArrowRight size={14} />
+                      {profile.isOnboarded === false ? 'Continuar cadastro' : 'Abrir painel'} <ArrowRight size={14} />
                     </button>
                   </div>
                 )}
@@ -951,6 +1051,9 @@ export default function LoginPage() {
                             ref={identifierInputRef}
                             type="text"
                             autoComplete="username"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                             maxLength={150}
                             placeholder={isLogin ? 'voce@email.com ou usuario' : 'voce@email.com'}
                             value={identifier}
@@ -1079,15 +1182,18 @@ export default function LoginPage() {
                             htmlFor="reset-email-input"
                             className="text-xs sm:text-sm font-medium text-text-secondary block mb-1.5"
                           >
-                            E-mail cadastrado
+                            E-mail ou usuário cadastrado
                           </label>
                           <input
                             id="reset-email-input"
-                            type="email"
-                            autoComplete="email"
+                            type="text"
+                            autoComplete="username"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
                             value={resetEmail}
                             onChange={(e) => setResetEmail(e.target.value)}
-                            placeholder="seu@email.com"
+                            placeholder="seu@email.com ou usuario"
                             className="w-full h-12 sm:h-11 bg-background border border-surface-light rounded-xl px-3.5 text-base sm:text-sm text-text-primary placeholder:text-text-secondary/50 focus:outline-none focus:border-neon-blue transition-colors"
                             required
                           />

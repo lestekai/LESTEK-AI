@@ -49,7 +49,7 @@ export default function AvatarPage() {
   const rank = getRankTier(strictLevel);
 
   return (
-    <div className="min-h-screen bg-background pb-24 overflow-x-hidden relative">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip relative">
       <Header title="Seu Avatar" subtitle="O reflexo da sua força de vontade" />
       
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-neon-purple/10 via-background to-background pointer-events-none" />

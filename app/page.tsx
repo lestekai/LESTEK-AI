@@ -1,8 +1,11 @@
 'use client';
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAppStore } from '@/lib/store';
+import { useAuthStatus } from '@/components/AuthProvider';
+import { usePWA } from '@/lib/pwa';
+import { resolveAuthenticatedEntryRoute } from '@/lib/onboarding';
 
 const quotes = [
   "A disciplina é a ponte entre a meta e a realização.",
@@ -49,9 +52,13 @@ function generateFractalBolt(startX: number, startY: number, endX: number, endY:
 export default function SplashPage() {
   const navigate = useNavigate();
   const { profile } = useAppStore();
+  const { authInitialized, profileLoading } = useAuthStatus();
+  const { isInstalled } = usePWA();
   const [quote] = useState(() => quotes[Math.floor(Math.random() * quotes.length)]);
   const [show, setShow] = useState(true);
   const [isReady, setIsReady] = useState(false);
+  const [pendingContinue, setPendingContinue] = useState(false);
+  const navigatedRef = useRef(false);
   
   const [boltSet, setBoltSet] = useState<{main: string, b1: string, b2: string, b3: string, sec: string} | null>(null);
 
@@ -78,16 +85,37 @@ export default function SplashPage() {
     return () => clearTimeout(timeout);
   }, []);
 
-  const handleTap = () => {
-    if (!isReady) return;
+  const proceedToDestination = useCallback((targetProfile: typeof profile) => {
+    if (navigatedRef.current) return;
+    navigatedRef.current = true;
     setShow(false);
+    const targetRoute = resolveAuthenticatedEntryRoute(targetProfile);
     setTimeout(() => {
-      if (profile) {
-        navigate('/dashboard');
-      } else {
-        navigate('/login');
-      }
-    }, 600); // Give AnimatePresence time to exit
+      navigate(targetRoute);
+    }, 500);
+  }, [navigate]);
+
+  // If user installed the PWA mid-onboarding and just opened the installed app, resume onboarding seamlessly once ready
+  useEffect(() => {
+    if (!isReady || !authInitialized || profileLoading || navigatedRef.current) return;
+    if (isInstalled && profile && profile.isOnboarded === false) {
+      proceedToDestination(profile);
+    }
+  }, [isReady, authInitialized, profileLoading, isInstalled, profile, proceedToDestination]);
+
+  // If user tapped while auth/profile was still resolving, continue immediately once ready
+  useEffect(() => {
+    if (!pendingContinue || !authInitialized || profileLoading || navigatedRef.current) return;
+    proceedToDestination(profile);
+  }, [pendingContinue, authInitialized, profileLoading, profile, proceedToDestination]);
+
+  const handleTap = () => {
+    if (!isReady || navigatedRef.current) return;
+    if (!authInitialized || profileLoading) {
+      setPendingContinue(true);
+      return;
+    }
+    proceedToDestination(profile);
   };
 
   return (
@@ -235,7 +263,11 @@ export default function SplashPage() {
             {isReady && (
               <>
                 <span className="w-1 h-1 bg-neon-blue rounded-full shadow-[0_0_10px_#00f0ff]" />
-                Toque para iniciar
+                {pendingContinue
+                  ? 'Carregando sua conta...'
+                  : profile?.isOnboarded === false
+                    ? 'Toque para continuar cadastro'
+                    : 'Toque para iniciar'}
                 <span className="w-1 h-1 bg-neon-blue rounded-full shadow-[0_0_10px_#00f0ff]" />
               </>
             )}

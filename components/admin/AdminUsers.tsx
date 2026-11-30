@@ -8,6 +8,7 @@ import { onAuthStateChanged, createUserWithEmailAndPassword, signOut } from 'fir
 import { useAppStore } from '@/lib/store';
 import { calculateAvatarLevel } from '@/lib/evolux';
 import { logAdminAction, parseTimestampMs, parseLocalExpirationEndMs } from '@/lib/admin';
+import { backfillUsernameLookups, deleteUsernameLookupIfOwned, syncUsernameLookup } from '@/lib/username';
 import {
   Search,
   Edit2,
@@ -81,6 +82,7 @@ export default function AdminUsers() {
       const sortedData = [...data].sort((a: any, b: any) => parseTimestampMs(b.created_at) - parseTimestampMs(a.created_at));
       setNowMs(Date.now());
       setUsers(sortedData);
+      void backfillUsernameLookups(sortedData);
     } catch (e: any) {
       console.error('Fetch users error:', e);
       setErrorMsg('Erro ao carregar usuários: ' + (e?.message || 'sem permissão'));
@@ -115,6 +117,7 @@ export default function AdminUsers() {
 
     try {
       await deleteDoc(doc(db, 'profiles', deletingUserModal.id));
+      await deleteUsernameLookupIfOwned(deletingUserModal.username, deletingUserModal.id);
       showNotification(
         'success',
         `Perfil de "${deletingUserModal.name || deletingUserModal.email}" removido do banco de dados.`
@@ -177,6 +180,7 @@ export default function AdminUsers() {
           },
           created_at: new Date().toISOString(),
         });
+        await syncUsernameLookup({ uid: newUid, username: cleanUsername, email });
 
         setCreatedCredentials({ email, tempPassword: tempPass });
         showNotification('success', 'Usuário criado no Firebase Auth e perfil sincronizado.');
@@ -220,7 +224,14 @@ export default function AdminUsers() {
         updates.visible_password = deleteField();
       }
 
+      const existingUserRecord = users.find((u) => u.id === editingUser.id);
       await updateDoc(doc(db, 'profiles', editingUser.id), updates);
+      await syncUsernameLookup({
+        uid: editingUser.id,
+        username: updates.username,
+        email: updates.email,
+        previousUsername: existingUserRecord?.username,
+      });
       showNotification('success', 'Usuário atualizado com sucesso.');
       if (profile?.id) {
         logAdminAction(profile.id, 'UPDATE_USER', editingUser.id, {
@@ -250,7 +261,7 @@ export default function AdminUsers() {
     <div className="space-y-6">
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-[70] flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border max-w-md ${
+          className={`fixed top-safe-3 right-4 z-[70] flex items-center gap-3 px-4 py-3 rounded-xl shadow-xl border max-w-md ${
             notification.type === 'success'
               ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200'
               : 'bg-red-950/95 border-red-500/40 text-red-200'

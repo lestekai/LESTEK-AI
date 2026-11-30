@@ -534,7 +534,7 @@ export default function TasksPage() {
   const activeFocusTask = focusTask ? tasks.find((t) => t.id === focusTask.id) || focusTask : null;
 
   return (
-    <div className="min-h-screen bg-background pb-28 relative overflow-x-hidden">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav relative overflow-x-clip">
       <Header title="Tarefas" subtitle="Missões diárias, foco e agenda." />
 
       <main className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 space-y-5">
@@ -550,6 +550,7 @@ export default function TasksPage() {
 
         {/* Full Interactive Monthly Calendar */}
         <section
+          data-tour="tasks-calendar"
           aria-label="Calendário Completo"
           className="bg-surface border border-surface-light rounded-2xl p-4 sm:p-5 space-y-3"
         >
@@ -662,7 +663,7 @@ export default function TasksPage() {
         </section>
 
         {/* Action Strip below Calendar */}
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-tour="tasks-actions" className="flex flex-wrap items-center gap-2">
           <span
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold ${
               isOnline
@@ -747,15 +748,17 @@ export default function TasksPage() {
           </div>
 
           {/* Zero-Friction Natural Language Capture */}
-          <TaskSmartCapture
-            selectedDateStr={selectedStr}
-            inputRef={smartInputRef}
-            onCreateTask={handleCreateFromCapture}
-            onCreateBatch={handleBatchCreate}
-            onOpenAdvancedModal={() => setShowAddForm((v) => !v)}
-            showImportModal={showImportModal}
-            setShowImportModal={setShowImportModal}
-          />
+          <div data-tour="tasks-capture">
+            <TaskSmartCapture
+              selectedDateStr={selectedStr}
+              inputRef={smartInputRef}
+              onCreateTask={handleCreateFromCapture}
+              onCreateBatch={handleBatchCreate}
+              onOpenAdvancedModal={() => setShowAddForm((v) => !v)}
+              showImportModal={showImportModal}
+              setShowImportModal={setShowImportModal}
+            />
+          </div>
         </section>
 
         {/* Toast feedback */}
@@ -1073,7 +1076,7 @@ export default function TasksPage() {
         <section className="space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             {/* View Mode Switcher */}
-            <div className="w-full md:w-auto flex bg-surface border border-surface-light rounded-2xl p-1 hide-scrollbar overflow-x-auto">
+            <div data-tour="tasks-views" className="w-full md:w-auto flex bg-surface border border-surface-light rounded-2xl p-1 hide-scrollbar overflow-x-auto">
               {(
                 [
                   { id: 'list', label: 'Lista', icon: LayoutList, locked: false },

@@ -25,6 +25,7 @@ export function ProfileMenu() {
     localStorage.removeItem('workout_q_data');
     localStorage.removeItem('onboarding_step');
     localStorage.removeItem('onboarding_answers');
+    localStorage.removeItem('evolux_onboarding_draft');
     localStorage.removeItem('evolux_finance');
     navigate('/login');
   };

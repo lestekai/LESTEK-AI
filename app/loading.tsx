@@ -7,7 +7,7 @@ export default function Loading() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="min-h-screen bg-background flex flex-col p-6 space-y-6 max-w-7xl mx-auto w-full pt-12"
+      className="min-h-[100dvh] bg-background flex flex-col px-safe-6 pt-safe-6 pb-safe-6 space-y-6 max-w-7xl mx-auto w-full"
     >
       <div className="flex items-center justify-between">
         <div className="space-y-2">

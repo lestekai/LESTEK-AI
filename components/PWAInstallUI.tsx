@@ -106,13 +106,15 @@ export function PostOnboardingInstallModal({ active }: { active: boolean }) {
     isAndroid,
     isInIframe,
     postOnboardingPending,
+    postOnboardingCelebration,
     install,
     dismissPostOnboardingPending,
+    triggerPostOnboardingCelebration,
   } = usePWA();
   const [installing, setInstalling] = useState(false);
-  const [installedJustNow, setInstalledJustNow] = useState(false);
 
   const visible = active && postOnboardingPending && !isInstalled;
+  const installedJustNow = active && postOnboardingCelebration;
   if (!visible && !installedJustNow) return null;
 
   const handleInstallClick = async () => {
@@ -120,8 +122,7 @@ export function PostOnboardingInstallModal({ active }: { active: boolean }) {
     const result = await install();
     setInstalling(false);
     if (result === 'accepted') {
-      setInstalledJustNow(true);
-      setTimeout(() => setInstalledJustNow(false), 2400);
+      triggerPostOnboardingCelebration();
     }
   };
 
@@ -132,7 +133,7 @@ export function PostOnboardingInstallModal({ active }: { active: boolean }) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4"
+          className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm px-safe-4 pt-safe-3 pb-safe-3 sm:p-4"
         >
           <motion.div
             initial={{ opacity: 0, y: 24, scale: 0.98 }}
@@ -236,8 +237,14 @@ export function PostOnboardingInstallModal({ active }: { active: boolean }) {
 
 export function PWAInstallButton({
   variant = 'card',
+  onInstallAttempt,
+  onInstalled,
+  inOnboarding = false,
 }: {
   variant?: 'card' | 'compact';
+  onInstallAttempt?: () => void;
+  onInstalled?: () => void;
+  inOnboarding?: boolean;
 }) {
   const { isInstallable, isInstalled, isIOS, isAndroid, isInIframe, install } = usePWA();
   const [showGuideModal, setShowGuideModal] = useState(false);
@@ -252,7 +259,9 @@ export function PWAInstallButton({
           <div className="min-w-0">
             <div className="text-sm font-bold text-text-primary">App instalado neste dispositivo</div>
             <p className="text-xs text-text-secondary">
-              Você já está executando o Evolux em modo aplicativo.
+              {inOnboarding
+                ? 'Você já está executando o Evolux em modo aplicativo e seu progresso foi preservado.'
+                : 'Você já está executando o Evolux em modo aplicativo.'}
             </p>
           </div>
         </div>
@@ -262,10 +271,12 @@ export function PWAInstallButton({
 
   const handleAction = async () => {
     setStatusMessage(null);
+    onInstallAttempt?.();
     if (isInstallable) {
       const outcome = await install();
       if (outcome === 'accepted') {
         setStatusMessage('Evolux adicionado à sua tela inicial.');
+        onInstalled?.();
         return;
       }
       if (outcome === 'dismissed') {
@@ -310,8 +321,8 @@ export function PWAInstallButton({
       )}
 
       {showGuideModal && (
-        <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-3 sm:p-4">
-          <div className="w-full max-w-md bg-surface border border-surface-light rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm px-safe-4 pt-safe-3 pb-safe-3 sm:p-4">
+          <div className="w-full max-w-md max-h-[85dvh] overflow-y-auto bg-surface border border-surface-light rounded-2xl p-5 sm:p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <div className="text-xs font-semibold text-neon-blue">
@@ -337,6 +348,12 @@ export function PWAInstallButton({
               isInIframe={isInIframe}
             />
 
+            {inOnboarding && (
+              <p className="text-xs text-neon-blue/90 bg-neon-blue/10 border border-neon-blue/25 rounded-xl px-3.5 py-2.5 leading-relaxed">
+                Seu progresso até esta etapa já foi salvo na sua conta. Ao abrir o app instalado, entre com seu usuário e você continuará exatamente daqui.
+              </p>
+            )}
+
             <button
               type="button"
               onClick={() => setShowGuideModal(false)}
@@ -358,7 +375,7 @@ export function OfflineIndicator() {
   return (
     <div
       role="status"
-      className="fixed top-3 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-xl bg-amber-500 text-black text-xs font-bold shadow-lg flex items-center gap-2 whitespace-nowrap"
+      className="fixed top-safe-3 left-1/2 -translate-x-1/2 z-[95] px-4 py-2 rounded-xl bg-amber-500 text-black text-xs font-bold shadow-lg flex items-center gap-2 whitespace-nowrap"
     >
       <WifiOff size={14} />
       <span>Sem internet — modo offline em cache ativo</span>

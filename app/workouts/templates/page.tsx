@@ -208,8 +208,8 @@ export default function TemplatesPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-28 overflow-x-hidden text-text-primary font-sans">
-      <header className="px-4 py-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip text-text-primary font-sans">
+      <header className="px-safe-4 pt-safe-4 pb-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
         <div className="max-w-4xl mx-auto flex justify-between items-center gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button

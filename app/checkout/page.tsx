@@ -36,8 +36,8 @@ export default function CheckoutPage() {
 
   if (systemLoaded && !features.store) {
     return (
-      <div className="min-h-screen bg-background">
-        <header className="p-6 flex items-center">
+      <div className="min-h-[100dvh] bg-background">
+        <header className="px-safe-6 pt-safe-5 pb-4 flex items-center">
           <button
             type="button"
             onClick={() => navigate(-1)}
@@ -115,7 +115,7 @@ export default function CheckoutPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col p-6">
+    <div className="min-h-[100dvh] bg-background flex flex-col px-safe-6 pt-safe-5 pb-safe-6">
       <header className="mb-8 flex items-center">
         <button
           type="button"

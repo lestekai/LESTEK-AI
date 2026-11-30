@@ -13,6 +13,9 @@ import { PostOnboardingInstallModal, OfflineIndicator } from '../components/PWAI
 import { ReminderScheduler } from '../components/ReminderScheduler';
 import { ThemeProvider } from '../components/ThemeProvider';
 import { useTheme } from 'next-themes';
+import { FirstLoginTutorial } from '../components/FirstLoginTutorial';
+import { NotificationPermissionModal } from '../components/NotificationPermissionModal';
+import { AdminAnnouncementBanner } from '../components/AdminAnnouncementBanner';
 
 // Lazy Loaded Pages
 const SplashPage = lazy(() => import('../app/page'));
@@ -45,7 +48,7 @@ function GlobalSkeleton() {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="min-h-screen bg-background flex flex-col p-6 space-y-6 max-w-7xl mx-auto w-full pt-12"
+      className="min-h-[100dvh] bg-background flex flex-col px-safe-6 pt-safe-6 pb-safe-6 space-y-6 max-w-7xl mx-auto w-full"
     >
       <div className="flex items-center justify-between">
         <div className="space-y-2">
@@ -74,7 +77,7 @@ function PageTransition({ children }: { children: React.ReactNode }) {
       animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
       exit={{ opacity: 0, y: -15, filter: 'blur(5px)' }}
       transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-      className="flex-1 w-full flex flex-col min-h-screen"
+      className="flex-1 w-full flex flex-col min-h-[100dvh]"
     >
       {children}
     </motion.div>
@@ -134,6 +137,9 @@ function Layout() {
       <LevelUpNotification />
       <ReminderScheduler />
       <PostOnboardingInstallModal active={location.pathname === '/dashboard'} />
+      <NotificationPermissionModal />
+      <FirstLoginTutorial />
+      <AdminAnnouncementBanner />
       <OfflineIndicator />
       {showNav && <BottomNav />}
     </>

@@ -39,7 +39,8 @@ service cloud.firestore {
              (!('xp' in data) || (data.xp is number && data.xp >= 0)) &&
              (!('avatar_level' in data) || (data.avatar_level is number && data.avatar_level >= 1)) &&
              (!('streak' in data) || (data.streak is number && data.streak >= 0)) &&
-             (!('total_tasks_completed' in data) || (data.total_tasks_completed is number && data.total_tasks_completed >= 0));
+             (!('total_tasks_completed' in data) || (data.total_tasks_completed is number && data.total_tasks_completed >= 0)) &&
+             (!('onboarding_draft' in data) || data.onboarding_draft == null || data.onboarding_draft is map);
     }
 
     function noNewPlaintextPasswordOnCreate() {
@@ -49,6 +50,44 @@ service cloud.firestore {
     function noNewPlaintextPasswordOnUpdate() {
       return !('visible_password' in incoming()) ||
              ('visible_password' in existing() && incoming().visible_password == existing().visible_password);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdminBroadcast(data) {
+      return data.keys().hasAll(['title', 'message', 'active', 'created_at']) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 120 &&
+             data.message is string && data.message.size() > 0 && data.message.size() <= 1000 &&
+             data.active is bool &&
+             data.created_at is string && data.created_at.size() <= 64 &&
+             (!('severity' in data) || data.severity in ['info', 'success', 'warning', 'urgent']) &&
+             (!('audience' in data) || data.audience in ['all', 'new_users', 'base', 'paid']) &&
+             (!('pinned' in data) || data.pinned is bool) &&
+             (!('action_label' in data) || (data.action_label is string && data.action_label.size() <= 60)) &&
+             (!('action_route' in data) || (data.action_route is string && data.action_route.size() <= 120)) &&
+             (!('expires_at' in data) || data.expires_at == null || (data.expires_at is string && data.expires_at.size() <= 64));
+    }
+
+    function isValidUsernameKey(key) {
+      return key is string &&
+             key.size() >= 1 &&
+             key.size() <= 100 &&
+             key != '.' &&
+             key != '..' &&
+             key.matches('^[a-z0-9_.\\-]+$');
+    }
+
+    function isValidUsernameLookup(data, usernameKey) {
+      return data.keys().hasAll(['uid', 'username', 'email', 'updated_at']) &&
+             data.keys().hasOnly(['uid', 'username', 'email', 'updated_at']) &&
+             data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+             data.username is string && isValidUsernameKey(data.username) &&
+             data.username == usernameKey &&
+             data.email is string && data.email.size() > 2 && data.email.size() <= 150 &&
+             data.email.matches('^[^ @]+@[^ @]+\\.[^ @]+$') &&
+             data.updated_at is string && data.updated_at.size() > 0 && data.updated_at.size() <= 64;
     }
 
     // Profiles Collection
@@ -148,10 +187,54 @@ service cloud.firestore {
       allow update, delete: if isSignedIn() && (resource != null && existing().user_id == request.auth.uid) || isAdmin();
     }
 
-    // Notifications Collection
+    // Notifications Collection (Targeted user notifications)
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && (resource == null || resource.data.user_id == request.auth.uid) || isAdmin();
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        isValidId(notificationId) &&
+        resource != null &&
+        existing().user_id == request.auth.uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read', 'read_at']) &&
+        incoming().read is bool &&
+        (!('read_at' in incoming()) || (incoming().read_at is string && incoming().read_at.size() <= 64))
+      );
+    }
+
+    // Admin Broadcasts Collection (Visible to current and newly registered signed-in users)
+    match /admin_broadcasts/{broadcastId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(broadcastId) && isValidAdminBroadcast(incoming());
+      allow delete: if isAdmin() && isValidId(broadcastId);
+    }
+
+    // Username Lookup Index (Single-document get for login; list queries blocked; owner/admin writes only)
+    match /username_lookup/{usernameKey} {
+      allow get: if isValidUsernameKey(usernameKey);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+                    isValidUsernameKey(usernameKey) &&
+                    isValidUsernameLookup(incoming(), usernameKey) && (
+                      isAdmin() ||
+                      (incoming().uid == request.auth.uid &&
+                       request.auth.token.email != null &&
+                       incoming().email.lower() == request.auth.token.email.lower())
+                    );
+      allow update: if isSignedIn() &&
+                    isValidUsernameKey(usernameKey) &&
+                    isValidUsernameLookup(incoming(), usernameKey) && (
+                      isAdmin() ||
+                      (resource != null &&
+                       existing().uid == request.auth.uid &&
+                       incoming().uid == request.auth.uid &&
+                       request.auth.token.email != null &&
+                       incoming().email.lower() == request.auth.token.email.lower())
+                    );
+      allow delete: if isValidUsernameKey(usernameKey) && (
+        isAdmin() ||
+        (isSignedIn() && resource != null && existing().uid == request.auth.uid)
+      );
     }
   }
 }

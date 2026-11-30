@@ -363,14 +363,14 @@ export default function RankingPage() {
   const showPodium = !loadingGlobal && displayedUsers.length >= 2 && searchQuery.trim() === '';
 
   return (
-    <div className="min-h-screen bg-background pb-28 overflow-x-hidden relative">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip relative">
       <Header title="Hub Global" subtitle="Domínio cósmico, loadout e supremacia." />
 
       {/* Subtle top ambience */}
       <div className="absolute top-0 right-0 w-[460px] h-[460px] bg-neon-purple/5 blur-[120px] rounded-full pointer-events-none" />
 
       {/* Top Navigation Switch */}
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 relative z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div data-tour="ranking-switch" className="max-w-5xl mx-auto px-4 sm:px-6 pt-5 relative z-20 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div className="flex bg-surface border border-surface-light rounded-2xl p-1 w-full sm:w-auto sm:min-w-[320px]">
           <button
             type="button"
@@ -445,7 +445,7 @@ export default function RankingPage() {
               </div>
 
               {/* HERO COMMAND BANNER */}
-              <section className="bg-surface/80 border border-surface-light rounded-3xl p-5 sm:p-7 relative overflow-hidden">
+              <section data-tour="ranking-hero" className="bg-surface/80 border border-surface-light rounded-3xl p-5 sm:p-7 relative overflow-hidden">
                 <div
                   className="absolute -top-24 -left-24 w-72 h-72 rounded-full blur-[90px] opacity-25 pointer-events-none"
                   style={{ backgroundColor: myAuraColor }}
@@ -584,7 +584,7 @@ export default function RankingPage() {
               </section>
 
               {/* SISTEMA SOLAR (PLANETAS) */}
-              <section id="sistema-solar" className="space-y-4">
+              <section id="sistema-solar" data-tour="ranking-solar" className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <Crown size={18} className="text-amber-500 shrink-0" />
@@ -702,7 +702,7 @@ export default function RankingPage() {
               </section>
 
               {/* EQUIPAMENTO ATUAL (LOADOUT INTERATIVO) */}
-              <section id="armario" className="space-y-4">
+              <section id="armario" data-tour="ranking-loadout" className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2.5">
                     <Shield size={18} className="text-neon-blue shrink-0" />

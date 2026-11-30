@@ -17,6 +17,11 @@
         "streak": { "type": "number" },
         "total_tasks_completed": { "type": "number" },
         "isOnboarded": { "type": "boolean" },
+        "has_seen_tutorial": { "type": "boolean" },
+        "ai_personality": { "type": "string" },
+        "onboarding_profile": { "type": "object" },
+        "onboarding_draft": { "type": "object" },
+        "notification_preferences": { "type": "object" },
         "plan": { "type": "string", "enum": ["base", "orbit", "nova", "infinite"] },
         "equipped_cosmetics": { "type": "object" },
         "created_at": { "type": "string" },
@@ -167,13 +172,53 @@
       "properties": {
         "id": { "type": "string" },
         "user_id": { "type": "string" },
-        "title": { "type": "string" },
-        "message": { "type": "string" },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 1000 },
         "type": { "type": "string" },
+        "sender_role": { "type": "string" },
+        "category": { "type": "string" },
+        "severity": { "type": "string", "enum": ["info", "success", "warning", "urgent"] },
+        "read": { "type": "boolean" },
+        "read_at": { "type": "string" },
         "broadcast_id": { "type": "string" },
+        "action_label": { "type": "string", "maxLength": 60 },
+        "action_route": { "type": "string", "maxLength": 120 },
         "created_at": { "type": "string" }
       },
       "required": ["user_id", "title", "message", "created_at"]
+    },
+    "admin_broadcast": {
+      "title": "Admin Broadcast",
+      "description": "Global or segmented admin announcement visible to current and future users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 1000 },
+        "severity": { "type": "string", "enum": ["info", "success", "warning", "urgent"] },
+        "audience": { "type": "string", "enum": ["all", "new_users", "base", "paid"] },
+        "action_label": { "type": "string", "maxLength": 60 },
+        "action_route": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" },
+        "pinned": { "type": "boolean" },
+        "expires_at": { "type": "string" },
+        "created_by": { "type": "string" },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
+      },
+      "required": ["title", "message", "active", "created_at"]
+    },
+    "username_lookup": {
+      "title": "Username Lookup",
+      "description": "Normalized username index mapping username keys to login email and uid without exposing profile PII",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "username": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "maxLength": 150 },
+        "updated_at": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["uid", "username", "email", "updated_at"]
     }
   },
   "firestore": {
@@ -183,7 +228,7 @@
     },
     "system/{settingId}": {
       "schema": { "$ref": "#/entities/system_settings" },
-      "description": "Global application settings and feature flags"
+      "description": "Global application settings, feature flags, and announcement banner configuration"
     },
     "tasks/{taskId}": {
       "schema": { "$ref": "#/entities/task" },
@@ -227,7 +272,15 @@
     },
     "notifications/{notificationId}": {
       "schema": { "$ref": "#/entities/notification" },
-      "description": "Notifications"
+      "description": "Targeted user notifications"
+    },
+    "admin_broadcasts/{broadcastId}": {
+      "schema": { "$ref": "#/entities/admin_broadcast" },
+      "description": "Global and segmented admin announcements visible to existing and new users"
+    },
+    "username_lookup/{usernameKey}": {
+      "schema": { "$ref": "#/entities/username_lookup" },
+      "description": "Public single-key username-to-email lookup for sign-in (list queries denied)"
     }
   }
 }

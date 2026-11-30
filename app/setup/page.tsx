@@ -34,7 +34,7 @@ export default function SetupAppPage() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-background flex flex-col p-6 selection:bg-neon-blue/30 overflow-hidden relative">
+    <div className="min-h-[100dvh] bg-background flex flex-col px-safe-6 pt-safe-6 pb-safe-6 selection:bg-neon-blue/30 overflow-hidden relative">
       <div className="absolute top-0 left-0 right-0 h-64 bg-gradient-to-b from-neon-blue/10 via-neon-purple/5 to-transparent pointer-events-none" />
 
       <div className="flex-1 flex flex-col items-center justify-center max-w-md mx-auto w-full relative z-10 space-y-8">

@@ -15,7 +15,7 @@ export function BottomNav() {
   ];
 
   return (
-    <div className="fixed bottom-0 left-0 right-0 bg-surface border-t border-surface-light pb-6 pt-2 px-4 z-50">
+    <div data-tour="bottom-nav" className="fixed bottom-0 left-0 right-0 bg-surface/95 backdrop-blur-md border-t border-surface-light pb-safe-3 pt-2 px-safe-4 z-50">
       <div className="flex justify-between items-center max-w-md mx-auto">
         {navItems.map((item) => {
           const isActive = location.pathname === item.href;

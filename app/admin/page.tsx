@@ -55,7 +55,7 @@ export default function AdminDashboard() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center text-text-primary gap-3">
+      <div className="min-h-[100dvh] bg-background flex flex-col items-center justify-center px-safe-6 pt-safe-6 pb-safe-6 text-text-primary gap-3">
         <Loader2 className="animate-spin text-neon-blue" size={28} />
         <p className="text-text-secondary text-xs font-medium">Verificando acesso administrativo...</p>
       </div>
@@ -101,9 +101,9 @@ export default function AdminDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-text-primary flex flex-col md:flex-row">
+    <div className="min-h-[100dvh] bg-background text-text-primary flex flex-col md:flex-row">
       {/* Mobile Header */}
-      <header className="md:hidden sticky top-0 z-40 h-14 bg-surface border-b border-surface-light px-4 flex items-center justify-between gap-3">
+      <header className="md:hidden sticky top-0 z-40 pt-safe bg-surface border-b border-surface-light px-safe-4 min-h-[calc(3.5rem+var(--safe-top))] flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -127,8 +127,8 @@ export default function AdminDashboard() {
       {/* Mobile Drawer Nav */}
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50 bg-black/70 flex">
-          <div className="w-64 max-w-[82vw] bg-surface border-r border-surface-light flex flex-col h-full">
-            <div className="h-14 px-4 border-b border-surface-light flex items-center justify-between">
+          <div className="w-64 max-w-[82vw] bg-surface border-r border-surface-light flex flex-col h-full pb-safe">
+            <div className="pt-safe min-h-[calc(3.5rem+var(--safe-top))] px-4 border-b border-surface-light flex items-center justify-between">
               <span className="font-bold font-display text-sm flex items-center gap-2 whitespace-nowrap">
                 <Shield className="text-neon-blue" size={16} /> Evolux Admin
               </span>

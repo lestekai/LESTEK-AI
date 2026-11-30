@@ -78,8 +78,8 @@ export default function LibraryPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-28 text-text-primary font-sans">
-      <header className="px-4 py-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
+    <div className="min-h-[100dvh] bg-background pb-safe-nav overflow-x-clip text-text-primary font-sans">
+      <header className="px-safe-4 pt-safe-4 pb-3.5 sticky top-0 bg-background/95 backdrop-blur-xl z-20 border-b border-surface-light">
         <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -303,7 +303,7 @@ export default function LibraryPage() {
             exit={{ opacity: 0, y: 12 }}
             className="fixed inset-0 z-50 bg-background flex flex-col overflow-y-auto"
           >
-            <div className="sticky top-0 bg-background/95 backdrop-blur-xl px-4 py-3.5 border-b border-surface-light z-20">
+            <div className="sticky top-0 bg-background/95 backdrop-blur-xl px-safe-4 pt-safe-4 pb-3.5 border-b border-surface-light z-20">
               <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
                 <button
                   type="button"
@@ -327,7 +327,7 @@ export default function LibraryPage() {
               </div>
             </div>
 
-            <div className="p-4 pb-24 space-y-4 max-w-3xl mx-auto w-full">
+            <div className="p-4 pb-safe-nav space-y-4 max-w-3xl mx-auto w-full">
               <div className="bg-surface border border-surface-light rounded-2xl overflow-hidden aspect-video">
                 <ExerciseMedia
                   exerciseNameOrId={selectedExercise.name || selectedExercise.id}

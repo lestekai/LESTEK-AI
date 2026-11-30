@@ -4,6 +4,18 @@ import type { WorkoutQuestionnaire } from './workoutStore';
 
 export type PreferredShift = 'morning' | 'afternoon' | 'night';
 
+export interface OnboardingFormState {
+  goals: string[];
+  levels: Record<string, number>;
+  sleep: string;
+  exercise: string;
+  freetime: string;
+  preferredShift: PreferredShift;
+  difficulties: string[];
+  aiTone: string;
+  mainGoal: string;
+}
+
 export interface OnboardingProfile {
   goals: string[];
   levels: Record<string, number>;
@@ -15,6 +27,18 @@ export interface OnboardingProfile {
   aiTone: string;
   mainGoal: string;
   completedAt: string;
+}
+
+export interface OnboardingDraft {
+  uid?: string;
+  step: number;
+  answers: OnboardingFormState;
+  notifPrefs?: NotificationPreferences;
+  selectedPaidPlan?: 'orbit' | 'nova' | 'infinite';
+  pendingPlanIntent?: PlanId | null;
+  hasCustomizedTimes?: boolean;
+  installInitiatedAt?: string;
+  updatedAt: string;
 }
 
 export interface NotificationPreferences {
@@ -531,3 +555,183 @@ export function deriveWorkoutSeed(
       profile.difficulties.length > 0 ? profile.difficulties.join(', ') : undefined,
   };
 }
+
+export const ONBOARDING_DRAFT_STORAGE_KEY = 'evolux_onboarding_draft';
+export const ONBOARDING_MAX_STEP = 7;
+
+export function getDefaultOnboardingFormState(): OnboardingFormState {
+  return {
+    goals: [],
+    levels: { ...INITIAL_ONBOARDING_LEVELS },
+    sleep: '',
+    exercise: '',
+    freetime: '',
+    preferredShift: 'morning',
+    difficulties: [],
+    aiTone: '',
+    mainGoal: '',
+  };
+}
+
+export function normalizeOnboardingDraft(
+  raw: unknown,
+  expectedUid?: string
+): OnboardingDraft | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+
+  if (expectedUid && typeof obj.uid === 'string' && obj.uid && obj.uid !== expectedUid) {
+    return null;
+  }
+
+  const rawStep = typeof obj.step === 'number' ? obj.step : Number(obj.step);
+  const step = Number.isFinite(rawStep)
+    ? Math.min(ONBOARDING_MAX_STEP, Math.max(0, Math.trunc(rawStep)))
+    : 0;
+
+  const rawAnswers = (obj.answers && typeof obj.answers === 'object' ? obj.answers : {}) as Record<
+    string,
+    unknown
+  >;
+  const defaults = getDefaultOnboardingFormState();
+  const shiftCandidate = rawAnswers.preferredShift;
+  const preferredShift: PreferredShift =
+    shiftCandidate === 'afternoon' || shiftCandidate === 'night' || shiftCandidate === 'morning'
+      ? shiftCandidate
+      : 'morning';
+
+  const normalizedLevels: Record<string, number> = { ...defaults.levels };
+  if (rawAnswers.levels && typeof rawAnswers.levels === 'object') {
+    for (const key of Object.keys(defaults.levels)) {
+      const val = Number((rawAnswers.levels as Record<string, unknown>)[key]);
+      if (Number.isFinite(val)) {
+        normalizedLevels[key] = Math.min(10, Math.max(1, Math.round(val)));
+      }
+    }
+  }
+
+  const answers: OnboardingFormState = {
+    goals: Array.isArray(rawAnswers.goals)
+      ? rawAnswers.goals.filter((g): g is string => typeof g === 'string')
+      : [],
+    levels: normalizedLevels,
+    sleep: typeof rawAnswers.sleep === 'string' ? rawAnswers.sleep : '',
+    exercise: typeof rawAnswers.exercise === 'string' ? rawAnswers.exercise : '',
+    freetime: typeof rawAnswers.freetime === 'string' ? rawAnswers.freetime : '',
+    preferredShift,
+    difficulties: Array.isArray(rawAnswers.difficulties)
+      ? rawAnswers.difficulties.filter((d): d is string => typeof d === 'string')
+      : [],
+    aiTone: typeof rawAnswers.aiTone === 'string' ? rawAnswers.aiTone : '',
+    mainGoal: typeof rawAnswers.mainGoal === 'string' ? rawAnswers.mainGoal : '',
+  };
+
+  let notifPrefs: NotificationPreferences | undefined;
+  if (obj.notifPrefs && typeof obj.notifPrefs === 'object') {
+    const baseNotif = getDefaultNotificationPreferences(preferredShift, false);
+    const rawNotif = obj.notifPrefs as Record<string, unknown>;
+    notifPrefs = {
+      ...baseNotif,
+      enabled: typeof rawNotif.enabled === 'boolean' ? rawNotif.enabled : baseNotif.enabled,
+      browserPermissionGranted:
+        typeof rawNotif.browserPermissionGranted === 'boolean'
+          ? rawNotif.browserPermissionGranted
+          : baseNotif.browserPermissionGranted,
+      morningEnabled:
+        typeof rawNotif.morningEnabled === 'boolean'
+          ? rawNotif.morningEnabled
+          : baseNotif.morningEnabled,
+      morningTime:
+        typeof rawNotif.morningTime === 'string' && rawNotif.morningTime
+          ? rawNotif.morningTime
+          : baseNotif.morningTime,
+      focusOrWorkoutEnabled:
+        typeof rawNotif.focusOrWorkoutEnabled === 'boolean'
+          ? rawNotif.focusOrWorkoutEnabled
+          : baseNotif.focusOrWorkoutEnabled,
+      focusOrWorkoutTime:
+        typeof rawNotif.focusOrWorkoutTime === 'string' && rawNotif.focusOrWorkoutTime
+          ? rawNotif.focusOrWorkoutTime
+          : baseNotif.focusOrWorkoutTime,
+      sleepEnabled:
+        typeof rawNotif.sleepEnabled === 'boolean' ? rawNotif.sleepEnabled : baseNotif.sleepEnabled,
+      sleepTime:
+        typeof rawNotif.sleepTime === 'string' && rawNotif.sleepTime
+          ? rawNotif.sleepTime
+          : baseNotif.sleepTime,
+      lastTriggeredMap:
+        rawNotif.lastTriggeredMap && typeof rawNotif.lastTriggeredMap === 'object'
+          ? (rawNotif.lastTriggeredMap as Record<string, string>)
+          : {},
+    };
+  }
+
+  const paidCandidate = obj.selectedPaidPlan;
+  const selectedPaidPlan =
+    paidCandidate === 'orbit' || paidCandidate === 'nova' || paidCandidate === 'infinite'
+      ? paidCandidate
+      : undefined;
+
+  const intentCandidate = obj.pendingPlanIntent;
+  const pendingPlanIntent =
+    intentCandidate === 'base' ||
+    intentCandidate === 'orbit' ||
+    intentCandidate === 'nova' ||
+    intentCandidate === 'infinite'
+      ? intentCandidate
+      : null;
+
+  return {
+    uid: typeof obj.uid === 'string' ? obj.uid : undefined,
+    step,
+    answers,
+    notifPrefs,
+    selectedPaidPlan,
+    pendingPlanIntent,
+    hasCustomizedTimes: Boolean(obj.hasCustomizedTimes),
+    installInitiatedAt:
+      typeof obj.installInitiatedAt === 'string' ? obj.installInitiatedAt : undefined,
+    updatedAt: typeof obj.updatedAt === 'string' && obj.updatedAt ? obj.updatedAt : '',
+  };
+}
+
+function hasAnyOnboardingProgress(draft: OnboardingDraft): boolean {
+  if (draft.step > 0) return true;
+  if (draft.answers.goals.length > 0) return true;
+  if (draft.answers.difficulties.length > 0) return true;
+  if (draft.answers.sleep || draft.answers.exercise || draft.answers.freetime) return true;
+  if (draft.answers.aiTone || draft.answers.mainGoal.trim()) return true;
+  return false;
+}
+
+export function pickNewestOnboardingDraft(
+  localDraft: OnboardingDraft | null,
+  remoteDraft: OnboardingDraft | null
+): OnboardingDraft | null {
+  if (!localDraft && !remoteDraft) return null;
+  if (!localDraft) return remoteDraft;
+  if (!remoteDraft) return localDraft;
+
+  const localHasProgress = hasAnyOnboardingProgress(localDraft);
+  const remoteHasProgress = hasAnyOnboardingProgress(remoteDraft);
+  if (remoteHasProgress && !localHasProgress) return remoteDraft;
+  if (localHasProgress && !remoteHasProgress) return localDraft;
+
+  const localTs = Date.parse(localDraft.updatedAt || '');
+  const remoteTs = Date.parse(remoteDraft.updatedAt || '');
+  const localValidTs = Number.isFinite(localTs) ? localTs : 0;
+  const remoteValidTs = Number.isFinite(remoteTs) ? remoteTs : 0;
+
+  if (remoteValidTs > localValidTs) return remoteDraft;
+  if (localValidTs > remoteValidTs) return localDraft;
+
+  return remoteDraft.step > localDraft.step ? remoteDraft : localDraft;
+}
+
+export function resolveAuthenticatedEntryRoute(profile: {
+  isOnboarded?: boolean;
+} | null | undefined): '/onboarding' | '/dashboard' | '/login' {
+  if (!profile) return '/login';
+  return profile.isOnboarded === false ? '/onboarding' : '/dashboard';
+}
+

@@ -18,9 +18,11 @@ interface PWAContextValue {
   isInIframe: boolean;
   isOnline: boolean;
   postOnboardingPending: boolean;
+  postOnboardingCelebration: boolean;
   install: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
   markPostOnboardingPending: () => void;
   dismissPostOnboardingPending: () => void;
+  triggerPostOnboardingCelebration: () => void;
 }
 
 const PWAContext = createContext<PWAContextValue>({
@@ -31,9 +33,11 @@ const PWAContext = createContext<PWAContextValue>({
   isInIframe: false,
   isOnline: true,
   postOnboardingPending: false,
+  postOnboardingCelebration: false,
   install: async () => 'unavailable',
   markPostOnboardingPending: () => {},
   dismissPostOnboardingPending: () => {},
+  triggerPostOnboardingCelebration: () => {},
 });
 
 function detectStandalone(): boolean {
@@ -85,6 +89,7 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
       return false;
     }
   });
+  const [postOnboardingCelebration, setPostOnboardingCelebration] = useState(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -152,6 +157,13 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const triggerPostOnboardingCelebration = useCallback(() => {
+    setPostOnboardingCelebration(true);
+    window.setTimeout(() => {
+      setPostOnboardingCelebration(false);
+    }, 2400);
+  }, []);
+
   const install = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
     if (!deferredPrompt) return 'unavailable';
     try {
@@ -180,9 +192,11 @@ export function PWAProvider({ children }: { children: React.ReactNode }) {
         isInIframe,
         isOnline,
         postOnboardingPending,
+        postOnboardingCelebration,
         install,
         markPostOnboardingPending,
         dismissPostOnboardingPending,
+        triggerPostOnboardingCelebration,
       }}
     >
       {children}
